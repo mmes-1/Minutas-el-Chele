@@ -1,5 +1,5 @@
 "use client";
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import * as XLSX from "xlsx";
 import {
   ShoppingCart,
@@ -9,6 +9,7 @@ import {
   Lock,
   Unlock,
   Download,
+  Upload,
   Plus,
   Minus,
   Trash2,
@@ -20,7 +21,6 @@ import {
   EyeOff,
   ClipboardCheck,
   Calendar,
-  AlertCircle,
   Target,
   Pencil,
   X,
@@ -386,6 +386,9 @@ export default function NegocioElCheleApp() {
   const [sales, setSales] = useState([]);
   const [financial, setFinancial] = useState(INITIAL_FINANCIAL);
 
+  const fileInputRef = useRef(null);
+  const [importFeedback, setImportFeedback] = useState("");
+
   const [search, setSearch] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("Todos");
 
@@ -668,9 +671,9 @@ export default function NegocioElCheleApp() {
 
   const deleteSaleAndRestoreStock = (saleObj) => {
     const confirmed = window.confirm(
-      `¿Eliminar la venta ${saleObj.saleTxId || ""} del ${saleObj.date} por $${Number(
-        saleObj.total
-      ).toFixed(2)} y devolver su stock?`
+      `¿Eliminar la venta ${saleObj.saleTxId || ""} del ${
+        saleObj.date
+      } por $${Number(saleObj.total).toFixed(2)} y devolver su stock?`
     );
     if (!confirmed) return;
 
@@ -1518,6 +1521,191 @@ export default function NegocioElCheleApp() {
     });
     setNewReinvConcept("");
     setNewReinvAmount("");
+  };
+
+  // --- IMPORTAR / ACTUALIZAR DESDE EXCEL ---
+  const handleTriggerImportExcel = () => {
+    if (!priceAndStockUnlocked) {
+      openPasswordModal("priceAndStock");
+      return;
+    }
+    fileInputRef.current?.click();
+  };
+
+  const handleImportExcel = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = (evt) => {
+      try {
+        const data = new Uint8Array(evt.target.result);
+        const workbook = XLSX.read(data, { type: "array" });
+
+        let nextSupplies = supplies;
+        let nextProducts = products;
+        const summaryParts = [];
+
+        const invSheetName = workbook.SheetNames.find((n) =>
+          ["inventario", "inventario of."].includes(n.toLowerCase().trim())
+        );
+        if (invSheetName) {
+          const rows = XLSX.utils.sheet_to_json(workbook.Sheets[invSheetName], {
+            defval: "",
+          });
+          if (rows.length > 0) {
+            const supMap = new Map();
+            rows.forEach((row) => {
+              const name = String(
+                row.Detalle || row.Insumo || row.Nombre || ""
+              ).trim();
+              if (!name) return;
+              const type = String(row.Tipo || "Materia Prima").trim();
+              const rawStock =
+                row["Total disponible"] !== ""
+                  ? row["Total disponible"]
+                  : row.Stock;
+              const stockNum = parseFloat(rawStock);
+              supMap.set(name.toLowerCase(), {
+                name,
+                type,
+                stock: Number.isNaN(stockNum) ? 0 : Math.max(0, stockNum),
+              });
+            });
+
+            const mergedSupplies = supplies.map((sup) => {
+              const hit = supMap.get(sup.name.toLowerCase());
+              if (hit) {
+                supMap.delete(sup.name.toLowerCase());
+                return { ...sup, type: hit.type || sup.type, stock: hit.stock };
+              }
+              return sup;
+            });
+
+            supMap.forEach((addedSup, idx) => {
+              mergedSupplies.push({
+                id: `sup-imp-${Date.now()}-${idx}`,
+                name: addedSup.name,
+                type: addedSup.type,
+                stock: addedSup.stock,
+              });
+            });
+
+            nextSupplies = mergedSupplies;
+            setSupplies(nextSupplies);
+            summaryParts.push(`Inventario (${rows.length})`);
+          }
+        }
+
+        const menuSheetName = workbook.SheetNames.find(
+          (n) => n.toLowerCase().trim() === "menu"
+        );
+        if (menuSheetName) {
+          const rows = XLSX.utils.sheet_to_json(workbook.Sheets[menuSheetName], {
+            defval: "",
+          });
+          if (rows.length > 0) {
+            const prodMap = new Map();
+            rows.forEach((row) => {
+              const name = String(row.Producto || row.Nombre || "").trim();
+              if (!name) return;
+              const category = String(
+                row.Categoria || row.Categoría || "General"
+              ).trim();
+              const rawPrice =
+                row["Nuevo precio"] !== "" && row["Nuevo precio"] !== undefined
+                  ? row["Nuevo precio"]
+                  : row.Precio;
+              const priceNum = parseFloat(rawPrice);
+              const stockNum = parseInt(row.Stock, 10);
+
+              prodMap.set(name.toLowerCase(), {
+                name,
+                category,
+                price: Number.isNaN(priceNum) ? 0 : priceNum,
+                stock: Number.isNaN(stockNum) ? 0 : Math.max(0, stockNum),
+              });
+            });
+
+            const mergedProducts = products.map((p) => {
+              const hit = prodMap.get(p.name.toLowerCase());
+              if (hit) {
+                prodMap.delete(p.name.toLowerCase());
+                return {
+                  ...p,
+                  category: hit.category || p.category,
+                  price: hit.price,
+                  stock: Number.isNaN(hit.stock) ? p.stock : hit.stock,
+                };
+              }
+              return p;
+            });
+
+            prodMap.forEach((addedP, idx) => {
+              mergedProducts.push({
+                id: Date.now() + idx,
+                name: addedP.name,
+                category: addedP.category,
+                price: addedP.price,
+                stock: addedP.stock,
+                description: "",
+                recipe: [],
+              });
+            });
+
+            nextProducts = syncProductsWithSharedSupplies(
+              mergedProducts,
+              nextSupplies
+            );
+            setProducts(nextProducts);
+            summaryParts.push(`Menú (${rows.length})`);
+          }
+        } else {
+          setProducts(syncProductsWithSharedSupplies(nextProducts, nextSupplies));
+        }
+
+        const debtsSheetName = workbook.SheetNames.find(
+          (n) => n.toLowerCase().trim() === "pagos_programados"
+        );
+        if (debtsSheetName) {
+          const rows = XLSX.utils.sheet_to_json(
+            workbook.Sheets[debtsSheetName],
+            { defval: "" }
+          );
+          const parsedDebts = rows
+            .filter((r) => String(r.Concepto || "").trim().length > 0)
+            .map((r, idx) => ({
+              id: `imp-debt-${Date.now()}-${idx}`,
+              type: String(r.Tipo || "Otro").trim(),
+              concept: String(r.Concepto || "").trim(),
+              date: String(r.Fecha || "2026-12-15").trim(),
+              amount: parseFloat(r.Monto ?? 0) || 0,
+              paid: String(r.Estado || "").toLowerCase().includes("pagad"),
+            }));
+
+          if (parsedDebts.length > 0) {
+            setFinancial((prev) => ({ ...prev, otherDebts: parsedDebts }));
+            summaryParts.push(`Pagos/Deudas (${parsedDebts.length})`);
+          }
+        }
+
+        setImportFeedback(
+          summaryParts.length > 0
+            ? `Actualizado desde Excel: ${summaryParts.join(" · ")}`
+            : "Archivo leído, pero no se encontraron hojas Menu, Inventario o Pagos_Programados."
+        );
+        setTimeout(() => setImportFeedback(""), 5000);
+      } catch (err) {
+        console.error(err);
+        alert(
+          "No se pudo importar el archivo Excel. Verifica que sea un .xlsx o .xls válido."
+        );
+      } finally {
+        e.target.value = "";
+      }
+    };
+
+    reader.readAsArrayBuffer(file);
   };
 
   // --- EXPORTAR EXCEL ---
@@ -2882,12 +3070,34 @@ export default function NegocioElCheleApp() {
                   Inventario Diario y Control de Stock
                 </h2>
                 <p className="text-sm text-slate-500">
-                  Cualquier modificación o eliminación en el inventario requiere
-                  contraseña.
+                  Cualquier modificación, importación o eliminación en el
+                  inventario requiere contraseña.
                 </p>
+                {importFeedback && (
+                  <p className="text-xs font-bold text-blue-700 mt-1">
+                    {importFeedback}
+                  </p>
+                )}
               </div>
 
               <div className="flex flex-wrap gap-2.5">
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept=".xlsx,.xls"
+                  onChange={handleImportExcel}
+                  className="hidden"
+                />
+
+                <button
+                  type="button"
+                  onClick={handleTriggerImportExcel}
+                  className="flex items-center gap-1.5 bg-blue-700 hover:bg-blue-800 text-white px-4 py-2 rounded-xl text-sm font-semibold shadow-sm transition"
+                >
+                  {!priceAndStockUnlocked && <Lock size={15} />}
+                  <Upload size={16} /> Importar / Actualizar Excel
+                </button>
+
                 <button
                   type="button"
                   onClick={openUpdateInventoryModal}
@@ -3876,22 +4086,22 @@ export default function NegocioElCheleApp() {
                                   ✓ Fondos disponibles
                                 </span>
                               ) : (
-                                <span className="text-xs font-semibold text-slate-500">
-                                  Pendiente de ingreso
+                                <span className="text-xs font-bold text-amber-800 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-lg">
+                                  Faltan $
+                                  {Math.max(
+                                    0,
+                                    item.amount - Math.max(0, availableCash)
+                                  ).toFixed(2)}
                                 </span>
                               )}
                             </td>
-                            <td className="p-3 text-right whitespace-nowrap">
+                            <td className="p-3 text-right">
                               <button
                                 type="button"
                                 onClick={item.onMarkPaid}
-                                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
-                                  hasFunds
-                                    ? "bg-green-600 hover:bg-green-700 text-white"
-                                    : "bg-slate-800 hover:bg-slate-900 text-white"
-                                }`}
+                                className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold"
                               >
-                                Registrar Pago
+                                Marcar Pagado
                               </button>
                             </td>
                           </tr>
@@ -3903,298 +4113,333 @@ export default function NegocioElCheleApp() {
               )}
             </div>
 
-            {/* Fechas y Pagos de Salarios — Kat y Gab (sin el formulario eliminado) */}
+            {/* SALARIOS DE EMPLEADOS (KAT Y GAB) */}
             <div className="bg-white p-5 rounded-2xl shadow-sm border border-slate-200 space-y-4">
-              <div>
-                <h3 className="text-base font-bold text-slate-900">
-                  Pago de Salarios — Kat y Gab
-                </h3>
-                <p className="text-xs text-slate-500">
-                  Inicio: <strong>Kat el 3 de diciembre</strong> y{" "}
-                  <strong>Gab el 4 de diciembre</strong>. Fechas de pago:{" "}
-                  <strong>15 de diciembre</strong> y{" "}
-                  <strong>30 de diciembre</strong>.
-                </p>
+              <div className="flex flex-wrap justify-between items-center gap-2">
+                <div>
+                  <h3 className="text-base font-bold text-slate-900">
+                    Salarios de Empleados (Kat y Gab)
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    Pendiente salarios: ${pendingEmployeePay.toFixed(2)} ·
+                    Pagado salarios: ${paidEmployeePay.toFixed(2)}
+                  </p>
+                </div>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {financial.employees.map((emp) => (
                   <div
                     key={emp.id}
-                    className="p-4 rounded-2xl border border-slate-200 bg-slate-50 space-y-3"
+                    className="border border-slate-200 rounded-xl p-4 bg-slate-50 space-y-3"
                   >
                     <div className="flex justify-between items-center">
-                      <h4 className="font-bold text-slate-900 text-base">
-                        {emp.name}
-                      </h4>
-                      <span className="text-xs font-semibold bg-blue-100 text-blue-800 px-2.5 py-0.5 rounded-full">
-                        Inicia: {emp.startDate}
-                      </span>
+                      <div>
+                        <h4 className="font-bold text-slate-900 text-base">
+                          {emp.name}
+                        </h4>
+                        <p className="text-xs text-slate-500">
+                          Inicio: {emp.startDate}
+                        </p>
+                      </div>
                     </div>
 
                     <div className="space-y-2">
-                      {emp.payDates.map((pd) => {
-                        const canCoverNow =
-                          !pd.paid && availableCash >= pd.amount;
-                        return (
-                          <div
-                            key={pd.id}
-                            className={`p-3 rounded-xl border flex flex-wrap justify-between items-center gap-2 ${
-                              pd.paid
-                                ? "bg-green-50 border-green-200"
-                                : canCoverNow
-                                ? "bg-emerald-50 border-emerald-300"
-                                : "bg-white border-slate-200"
-                            }`}
-                          >
-                            <div>
-                              <p className="text-sm font-bold text-slate-800">
-                                {pd.label} — Fecha: {pd.dueDate}
-                              </p>
-                              <p className="text-xs text-slate-500">
-                                Monto: <strong>${pd.amount.toFixed(2)}</strong>
-                                {pd.note ? ` (${pd.note})` : ""}
-                                {pd.paid && pd.paidDate
-                                  ? ` · Pagado el ${pd.paidDate}`
-                                  : ""}
-                              </p>
-                              {!pd.paid && canCoverNow && (
-                                <p className="text-[11px] font-semibold text-emerald-700 mt-0.5">
-                                  ✓ Dinero disponible para pagar este monto
-                                </p>
-                              )}
-                            </div>
+                      {emp.payDates.map((pd) => (
+                        <div
+                          key={pd.id}
+                          className="bg-white p-3 rounded-xl border border-slate-200 flex flex-wrap justify-between items-center gap-2"
+                        >
+                          <div>
+                            <p className="text-sm font-bold text-slate-800">
+                              {pd.label}
+                            </p>
+                            <p className="text-xs text-slate-500">
+                              Fecha: {pd.dueDate} · {pd.note}
+                            </p>
+                          </div>
 
+                          <div className="flex items-center gap-2.5">
+                            <span className="font-extrabold text-slate-900">
+                              ${Number(pd.amount).toFixed(2)}
+                            </span>
                             <button
                               type="button"
                               onClick={() =>
                                 toggleEmployeePayment(emp.id, pd.id)
                               }
-                              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
+                              className={`px-3 py-1 rounded-lg text-xs font-bold ${
                                 pd.paid
-                                  ? "bg-slate-200 text-slate-700 hover:bg-slate-300"
-                                  : canCoverNow
-                                  ? "bg-green-600 text-white hover:bg-green-700"
-                                  : "bg-blue-700 text-white hover:bg-blue-800"
+                                  ? "bg-emerald-100 text-emerald-800 border border-emerald-300"
+                                  : "bg-amber-100 text-amber-900 border border-amber-300"
                               }`}
                             >
-                              {pd.paid ? "Marcar Pendiente" : "Registrar Pago"}
+                              {pd.paid ? "Pagado ✓" : "Pendiente"}
                             </button>
                           </div>
-                        );
-                      })}
+                        </div>
+                      ))}
                     </div>
                   </div>
                 ))}
               </div>
             </div>
 
-            {/* Deudas (con Tipo, Editar y Eliminar) y Reinversiones */}
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-              <div className="bg-white p-5 rounded-2xl shadow-sm border border-slate-200 space-y-4">
+            {/* OTROS PAGOS PROGRAMADOS Y DEUDAS */}
+            <div className="bg-white p-5 rounded-2xl shadow-sm border border-slate-200 space-y-4">
+              <div className="flex flex-wrap justify-between items-center gap-2">
                 <div>
-                  <h3 className="font-bold text-slate-900">
+                  <h3 className="text-base font-bold text-slate-900">
                     Otros Pagos Programados y Deudas
                   </h3>
                   <p className="text-xs text-slate-500">
-                    Registra, edita o elimina pagos futuros indicando el tipo,
-                    concepto, fecha y monto
+                    Pendiente: ${pendingOtherDebts.toFixed(2)} · Pagado: $
+                    {paidOtherDebts.toFixed(2)}
                   </p>
                 </div>
+              </div>
 
-                <form
-                  onSubmit={handleAddDebt}
-                  className="flex flex-wrap gap-2 items-end bg-slate-50 p-3 rounded-xl border border-slate-200"
-                >
+              <form
+                onSubmit={handleAddDebt}
+                className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 bg-slate-50 p-3.5 rounded-xl border border-slate-200 items-end"
+              >
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    Tipo
+                  </label>
                   <input
                     type="text"
                     required
                     list="tipos-deuda-existentes"
-                    placeholder="Tipo (Préstamo, Interés...)"
                     value={newDebtType}
                     onChange={(e) => setNewDebtType(e.target.value)}
-                    className="w-36 p-2 border rounded-lg bg-white text-sm font-semibold"
+                    className="w-full p-2 border rounded-lg bg-white text-sm"
                   />
+                </div>
+
+                <div className="lg:col-span-2">
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    Concepto
+                  </label>
                   <input
                     type="text"
                     required
-                    placeholder="Concepto del pago"
                     value={newDebtConcept}
                     onChange={(e) => setNewDebtConcept(e.target.value)}
-                    className="flex-1 min-w-[130px] p-2 border rounded-lg bg-white text-sm"
+                    placeholder="Ej. Pago a Ever, Servicio..."
+                    className="w-full p-2 border rounded-lg bg-white text-sm"
                   />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    Fecha
+                  </label>
                   <input
                     type="date"
                     required
                     value={newDebtDate}
                     onChange={(e) => setNewDebtDate(e.target.value)}
-                    className="p-2 border rounded-lg bg-white text-sm"
+                    className="w-full p-2 border rounded-lg bg-white text-sm"
                   />
-                  <input
-                    type="number"
-                    step="0.01"
-                    required
-                    placeholder="Monto ($)"
-                    value={newDebtAmount}
-                    onChange={(e) => setNewDebtAmount(e.target.value)}
-                    className="w-28 p-2 border rounded-lg bg-white text-sm"
-                  />
+                </div>
+
+                <div className="flex gap-2">
+                  <div className="flex-1">
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">
+                      Monto ($)
+                    </label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0.01"
+                      required
+                      value={newDebtAmount}
+                      onChange={(e) => setNewDebtAmount(e.target.value)}
+                      placeholder="0.00"
+                      className="w-full p-2 border rounded-lg bg-white text-sm"
+                    />
+                  </div>
                   <button
                     type="submit"
-                    className="bg-red-600 hover:bg-red-700 text-white px-3.5 py-2 rounded-lg text-sm font-semibold"
+                    className="self-end bg-blue-700 hover:bg-blue-800 text-white px-3.5 py-2 rounded-lg text-sm font-semibold flex items-center gap-1"
                   >
-                    Programar
+                    <Plus size={16} /> Agregar
                   </button>
-                </form>
+                </div>
+              </form>
 
-                <div className="space-y-2 max-h-72 overflow-y-auto">
-                  {financial.otherDebts.map((debt) => {
-                    const canPayDebt =
-                      !debt.paid &&
-                      availableCash >= debt.amount &&
-                      debt.amount > 0;
-                    return (
-                      <div
-                        key={debt.id}
-                        className="p-3 rounded-xl border border-slate-200 flex flex-wrap justify-between items-center gap-2 text-sm"
-                      >
-                        <div>
-                          <div className="flex items-center gap-2">
-                            <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200">
-                              {debt.type || "Otro"}
-                            </span>
-                            <p className="font-bold text-slate-800">
-                              {debt.concept}
-                            </p>
-                          </div>
-                          <p className="text-xs text-slate-500 mt-0.5">
-                            Fecha: {debt.date || "Sin fecha"} ·{" "}
-                            <strong className="text-slate-800">
-                              ${Number(debt.amount).toFixed(2)}
-                            </strong>
-                          </p>
-                          {canPayDebt && (
-                            <p className="text-[11px] font-semibold text-emerald-700 flex items-center gap-1 mt-0.5">
-                              <AlertCircle size={12} /> Hay fondos disponibles
-                              para pagar
-                            </p>
-                          )}
-                        </div>
-
-                        <div className="flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => openEditDebtModal(debt)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-300 text-xs font-bold text-slate-700 hover:bg-slate-100"
-                          >
-                            <Pencil size={12} /> Editar
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteDebt(debt)}
-                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-red-200 bg-red-50 text-xs font-bold text-red-700 hover:bg-red-100"
-                          >
-                            <Trash2 size={13} />
-                          </button>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse text-sm">
+                  <thead className="bg-slate-50 border-b text-xs uppercase text-slate-500">
+                    <tr>
+                      <th className="p-3">Tipo</th>
+                      <th className="p-3">Concepto</th>
+                      <th className="p-3">Fecha</th>
+                      <th className="p-3">Monto ($)</th>
+                      <th className="p-3">Estado</th>
+                      <th className="p-3 text-right">Acciones</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y">
+                    {financial.otherDebts.map((debt) => (
+                      <tr key={debt.id} className="hover:bg-slate-50">
+                        <td className="p-3">
+                          <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-slate-200 text-slate-800">
+                            {debt.type || "Otro"}
+                          </span>
+                        </td>
+                        <td className="p-3 font-semibold text-slate-900">
+                          {debt.concept}
+                        </td>
+                        <td className="p-3 text-slate-600">{debt.date}</td>
+                        <td className="p-3 font-extrabold text-slate-900">
+                          ${Number(debt.amount).toFixed(2)}
+                        </td>
+                        <td className="p-3">
                           <button
                             type="button"
                             onClick={() => toggleDebtPaid(debt.id)}
                             className={`px-3 py-1 rounded-lg text-xs font-bold ${
                               debt.paid
-                                ? "bg-green-100 text-green-800"
-                                : "bg-slate-800 text-white hover:bg-slate-900"
+                                ? "bg-emerald-100 text-emerald-800 border border-emerald-300"
+                                : "bg-red-100 text-red-800 border border-red-300"
                             }`}
                           >
-                            {debt.paid ? "Pagada" : "Marcar Pagada"}
+                            {debt.paid ? "Pagada ✓" : "Pendiente"}
                           </button>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
+                        </td>
+                        <td className="p-3 text-right whitespace-nowrap">
+                          <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => openEditDebtModal(debt)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-300 text-xs font-bold text-slate-700 hover:bg-slate-100"
+                            >
+                              <Pencil size={12} /> Editar
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteDebt(debt)}
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-red-600 hover:bg-red-50 text-xs font-bold"
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            {/* REINVERSIONES */}
+            <div className="bg-white p-5 rounded-2xl shadow-sm border border-slate-200 space-y-4">
+              <div>
+                <h3 className="text-base font-bold text-slate-900">
+                  Reinversiones / Gastos Operativos
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Total reinvertido: ${totalReinvestments.toFixed(2)}
+                </p>
               </div>
 
-              <div className="bg-white p-5 rounded-2xl shadow-sm border border-slate-200 space-y-4">
-                <div>
-                  <h3 className="font-bold text-slate-900">
-                    Registro de Reinversiones
-                  </h3>
-                  <p className="text-xs text-slate-500">
-                    Cada reinversión se resta automáticamente del efectivo
-                    ingresado y de la meta general.
-                  </p>
-                </div>
-
-                <form
-                  onSubmit={handleAddReinvestment}
-                  className="flex flex-wrap gap-2 items-end bg-slate-50 p-3 rounded-xl border border-slate-200"
-                >
+              <form
+                onSubmit={handleAddReinvestment}
+                className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 bg-slate-50 p-3.5 rounded-xl border border-slate-200 items-end"
+              >
+                <div className="lg:col-span-2">
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    Concepto
+                  </label>
                   <input
                     type="text"
                     required
-                    placeholder="Detalle de reinversión"
                     value={newReinvConcept}
                     onChange={(e) => setNewReinvConcept(e.target.value)}
-                    className="flex-1 min-w-[140px] p-2 border rounded-lg bg-white text-sm"
+                    placeholder="Ej. Compra de fruta, hielo, vasos..."
+                    className="w-full p-2 border rounded-lg bg-white text-sm"
                   />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    Categoría
+                  </label>
                   <input
                     type="text"
                     list="categorias-existentes"
-                    placeholder="Categoría"
                     value={newReinvCategory}
                     onChange={(e) => setNewReinvCategory(e.target.value)}
-                    className="w-36 p-2 border rounded-lg bg-white text-sm"
+                    className="w-full p-2 border rounded-lg bg-white text-sm"
                   />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    Fecha
+                  </label>
                   <input
                     type="date"
+                    required
                     value={newReinvDate}
                     onChange={(e) => setNewReinvDate(e.target.value)}
-                    className="p-2 border rounded-lg bg-white text-sm"
+                    className="w-full p-2 border rounded-lg bg-white text-sm"
                   />
-                  <input
-                    type="number"
-                    step="0.01"
-                    required
-                    placeholder="Monto ($)"
-                    value={newReinvAmount}
-                    onChange={(e) => setNewReinvAmount(e.target.value)}
-                    className="w-28 p-2 border rounded-lg bg-white text-sm"
-                  />
+                </div>
+
+                <div className="flex gap-2">
+                  <div className="flex-1">
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">
+                      Monto ($)
+                    </label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0.01"
+                      required
+                      value={newReinvAmount}
+                      onChange={(e) => setNewReinvAmount(e.target.value)}
+                      placeholder="0.00"
+                      className="w-full p-2 border rounded-lg bg-white text-sm"
+                    />
+                  </div>
                   <button
                     type="submit"
-                    className="bg-blue-700 hover:bg-blue-800 text-white px-3.5 py-2 rounded-lg text-sm font-semibold"
+                    className="self-end bg-amber-500 hover:bg-amber-600 text-slate-950 px-3.5 py-2 rounded-lg text-sm font-bold flex items-center gap-1"
                   >
-                    Guardar
+                    <Plus size={16} /> Registrar
                   </button>
-                </form>
-
-                <div className="space-y-2 max-h-72 overflow-y-auto">
-                  {financial.reinvestments.length === 0 ? (
-                    <p className="text-xs text-slate-400 py-6 text-center">
-                      No hay reinversiones registradas todavía.
-                    </p>
-                  ) : (
-                    financial.reinvestments.map((reinv) => (
-                      <div
-                        key={reinv.id}
-                        className="p-3 rounded-xl border border-slate-200 flex justify-between items-center text-sm"
-                      >
-                        <div>
-                          <p className="font-bold text-slate-800">
-                            {reinv.concept}
-                          </p>
-                          <p className="text-xs text-slate-500">
-                            {reinv.category} · Fecha: {reinv.date}
-                          </p>
-                        </div>
-                        <span className="font-extrabold text-amber-700">
-                          -${Number(reinv.amount).toFixed(2)}
-                        </span>
-                      </div>
-                    ))
-                  )}
                 </div>
-              </div>
+              </form>
+
+              {financial.reinvestments.length === 0 ? (
+                <p className="text-sm text-slate-400 py-2">
+                  No hay reinversiones registradas aún.
+                </p>
+              ) : (
+                <div className="divide-y border border-slate-200 rounded-xl overflow-hidden">
+                  {financial.reinvestments.map((reinv) => (
+                    <div
+                      key={reinv.id}
+                      className="p-3.5 bg-white flex flex-wrap justify-between items-center gap-2 text-sm"
+                    >
+                      <div>
+                        <p className="font-semibold text-slate-900">
+                          {reinv.concept}
+                        </p>
+                        <p className="text-xs text-slate-500">
+                          {reinv.category} · {reinv.date}
+                        </p>
+                      </div>
+                      <span className="font-extrabold text-amber-700">
+                        -${Number(reinv.amount).toFixed(2)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
         )}
