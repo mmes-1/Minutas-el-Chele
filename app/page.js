@@ -2,26 +2,10 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 
-export type TipoInsumo = "Empaques" | "Materia Prima" | "Transporte";
-
-export interface InsumoItem {
-  id: string;
-  nombre: string;
-  tipo: TipoInsumo;
-  cantidadDisponible: number;
-  unidadTrae: number | null;
-  precioUnidad: number | null;
-  unidadesComprar: number | null;
-  precioTotal: number | null;
-  estadoPago: "Pagado" | "Pendiente" | "pagado/Pendiente" | null;
-  pagadoCon: string | null;
-  comentario: string | null;
-}
-
 const STORAGE_KEY = "negocio_insumos_stock_v1";
 const OWNER_PIN = "1234"; // Cambia esta clave por la tuya
 
-export const INSUMOS_INICIALES: InsumoItem[] = [
+const INSUMOS_INICIALES = [
   // EMPAQUES
   {
     id: "emp-1",
@@ -614,21 +598,19 @@ export const INSUMOS_INICIALES: InsumoItem[] = [
   },
 ];
 
-const formatMoney = (val: number | null) =>
-  val === null || val === undefined ? "—" : `$${val.toFixed(2)}`;
+const formatMoney = (val) =>
+  val === null || val === undefined ? "—" : `$${Number(val).toFixed(2)}`;
 
 export default function Page() {
-  const [items, setItems] = useState<InsumoItem[]>(INSUMOS_INICIALES);
+  const [items, setItems] = useState(INSUMOS_INICIALES);
   const [hydrated, setHydrated] = useState(false);
-  const [activeTab, setActiveTab] = useState<"inventario" | "financiero">(
-    "inventario"
-  );
+  const [activeTab, setActiveTab] = useState("inventario");
   const [isOwner, setIsOwner] = useState(false);
   const [pinInput, setPinInput] = useState("");
   const [pinError, setPinError] = useState("");
   const [busqueda, setBusqueda] = useState("");
-  const [filtroTipo, setFiltroTipo] = useState<"Todos" | TipoInsumo>("Todos");
-  const [stockDiario, setStockDiario] = useState<Record<string, number>>({});
+  const [filtroTipo, setFiltroTipo] = useState("Todos");
+  const [stockDiario, setStockDiario] = useState({});
 
   useEffect(() => {
     try {
@@ -655,7 +637,7 @@ export default function Page() {
     }
   }, [items, hydrated]);
 
-  const handleUnlockOwner = (e: React.FormEvent) => {
+  const handleUnlockOwner = (e) => {
     e.preventDefault();
     if (pinInput === OWNER_PIN) {
       setIsOwner(true);
@@ -671,7 +653,7 @@ export default function Page() {
     setActiveTab("inventario");
   };
 
-  const handleAjustarStock = (id: string, delta: number) => {
+  const handleAjustarStock = (id, delta) => {
     setItems((prev) =>
       prev.map((item) =>
         item.id === id
@@ -684,9 +666,9 @@ export default function Page() {
     );
   };
 
-  const handleRegistrarConteoDiario = (id: string) => {
-    const conteo = stockDiario[id];
-    if (conteo === undefined || Number.isNaN(conteo)) return;
+  const handleRegistrarConteoDiario = (id) => {
+    const conteo = Number(stockDiario[id]);
+    if (stockDiario[id] === undefined || Number.isNaN(conteo)) return;
     setItems((prev) =>
       prev.map((item) =>
         item.id === id
@@ -872,7 +854,7 @@ export default function Page() {
                       onChange={(e) =>
                         setStockDiario((prev) => ({
                           ...prev,
-                          [item.id]: Number(e.target.value),
+                          [item.id]: e.target.value,
                         }))
                       }
                       className="w-16 px-2 py-1 text-xs border border-slate-300 rounded bg-white"
@@ -902,7 +884,7 @@ export default function Page() {
                 className="px-3 py-2 text-sm border border-slate-300 rounded-lg flex-1 min-w-[200px]"
               />
               <div className="flex flex-wrap items-center gap-2">
-                {(["Todos", "Empaques", "Materia Prima", "Transporte"] as const).map(
+                {["Todos", "Empaques", "Materia Prima", "Transporte"].map(
                   (tipo) => (
                     <button
                       key={tipo}
