@@ -28,6 +28,8 @@ import {
   Lightbulb,
   Check,
   Clock,
+  UserCheck,
+  ShieldCheck,
 } from "lucide-react";
 
 const OWNER_PASSWORD = "Negocio2026";
@@ -275,6 +277,13 @@ function formatSaleTxId(sale, fallbackNumber) {
   return `TRX-${String(fallbackNumber).padStart(4, "0")}`;
 }
 
+function formatSignedDelta(delta) {
+  const num = Number(delta) || 0;
+  if (num > 0) return `+${num} (Más)`;
+  if (num < 0) return `${num} (Menos)`;
+  return "0 (Igual)";
+}
+
 function syncProductsWithSharedSupplies(prodList, supList) {
   const traySup = supList.find((s) => s.id === "s3");
   const licuadoCupSup = supList.find((s) => s.id === "s1");
@@ -383,6 +392,7 @@ export default function NegocioElCheleApp() {
   const [products, setProducts] = useState([]);
   const [supplies, setSupplies] = useState([]);
   const [inventoryLogs, setInventoryLogs] = useState([]);
+  const [pendingInvUpdates, setPendingInvUpdates] = useState([]);
   const [sales, setSales] = useState([]);
   const [financial, setFinancial] = useState(INITIAL_FINANCIAL);
 
@@ -399,7 +409,7 @@ export default function NegocioElCheleApp() {
   const [transactionCode, setTransactionCode] = useState("");
   const [saleSuccess, setSaleSuccess] = useState(false);
 
-  // Contraseñas: Modificar/Eliminar Inventario, Financiero y Modificar/Eliminar/Aprobar Ventas
+  // Contraseñas: Modificar/Eliminar Inventario, Financiero y Modificar/Eliminar/Aprobar Ventas o Inventario
   const [priceAndStockUnlocked, setPriceAndStockUnlocked] = useState(false);
   const [financialUnlocked, setFinancialUnlocked] = useState(false);
   const [salesEditUnlocked, setSalesEditUnlocked] = useState(false);
@@ -410,6 +420,7 @@ export default function NegocioElCheleApp() {
   const [productPendingEdit, setProductPendingEdit] = useState(null);
   const [supplyPendingDelete, setSupplyPendingDelete] = useState(null);
   const [productPendingDelete, setProductPendingDelete] = useState(null);
+  const [invUpdatePendingReview, setInvUpdatePendingReview] = useState(null);
 
   // Observaciones de vendedor en historial de ventas + validación del dueño
   const [obsSaleTarget, setObsSaleTarget] = useState(null);
@@ -435,14 +446,18 @@ export default function NegocioElCheleApp() {
   const [editSaleCashGiven, setEditSaleCashGiven] = useState("");
   const [editSaleTxCode, setEditSaleTxCode] = useState("");
 
-  // Modal "Actualizar inventario"
+  // Ventana emergente del vendedor para registrar "lo actual" sin contraseña
   const [updateInvModalOpen, setUpdateInvModalOpen] = useState(false);
+  const [invVendorName, setInvVendorName] = useState("");
   const [invUpdateDate, setInvUpdateDate] = useState(
     new Date().toISOString().slice(0, 10)
   );
-  const [invUpdateMode, setInvUpdateMode] = useState("entrada");
   const [invUpdateNote, setInvUpdateNote] = useState("");
   const [invDraftInputs, setInvDraftInputs] = useState({});
+
+  // Ventana emergente del propietario para revisar y aprobar/rechazar actualización de inventario
+  const [reviewingInvUpdate, setReviewingInvUpdate] = useState(null);
+  const [reviewActualMap, setReviewActualMap] = useState({});
 
   // Crear nuevo insumo
   const [newSupplyName, setNewSupplyName] = useState("");
@@ -481,6 +496,7 @@ export default function NegocioElCheleApp() {
     const savedProducts = localStorage.getItem("chele_v7_products");
     const savedSupplies = localStorage.getItem("chele_v7_supplies");
     const savedInvLogs = localStorage.getItem("chele_v7_inv_logs");
+    const savedPendingInv = localStorage.getItem("chele_v7_pending_inv");
     const savedSales = localStorage.getItem("chele_v7_sales");
     const savedFinancial = localStorage.getItem("chele_v7_financial");
 
@@ -506,6 +522,7 @@ export default function NegocioElCheleApp() {
     setSupplies(loadedSupplies);
     setProducts(syncProductsWithSharedSupplies(loadedProducts, loadedSupplies));
     setInventoryLogs(savedInvLogs ? JSON.parse(savedInvLogs) : []);
+    setPendingInvUpdates(savedPendingInv ? JSON.parse(savedPendingInv) : []);
     setSales(normalizedSales);
 
     if (savedFinancial) {
@@ -547,6 +564,13 @@ export default function NegocioElCheleApp() {
   }, [inventoryLogs]);
 
   useEffect(() => {
+    localStorage.setItem(
+      "chele_v7_pending_inv",
+      JSON.stringify(pendingInvUpdates)
+    );
+  }, [pendingInvUpdates]);
+
+  useEffect(() => {
     localStorage.setItem("chele_v7_sales", JSON.stringify(sales));
   }, [sales]);
 
@@ -579,6 +603,7 @@ export default function NegocioElCheleApp() {
     setProductPendingEdit(null);
     setSupplyPendingDelete(null);
     setProductPendingDelete(null);
+    setInvUpdatePendingReview(null);
     setPasswordInput("");
     setPasswordError("");
   };
@@ -591,6 +616,7 @@ export default function NegocioElCheleApp() {
     setProductPendingEdit(null);
     setSupplyPendingDelete(null);
     setProductPendingDelete(null);
+    setInvUpdatePendingReview(null);
 
     if (target === "editProduct") {
       setProductPendingEdit(payloadObj);
@@ -598,6 +624,8 @@ export default function NegocioElCheleApp() {
       setProductPendingDelete(payloadObj);
     } else if (target === "deleteSupply") {
       setSupplyPendingDelete(payloadObj);
+    } else if (target === "reviewInvUpdate") {
+      setInvUpdatePendingReview(payloadObj);
     } else if (
       target === "editSale" ||
       target === "deleteSale" ||
@@ -634,6 +662,15 @@ export default function NegocioElCheleApp() {
       setEditSelectedSupplyId(supplies[0].id);
     }
     setEditSelectedSupplyQty("1");
+  };
+
+  const openReviewInvUpdateDirectly = (pendingObj) => {
+    const map = {};
+    pendingObj.items.forEach((it) => {
+      map[it.supplyId] = String(it.actualStock);
+    });
+    setReviewingInvUpdate(pendingObj);
+    setReviewActualMap(map);
   };
 
   const executeDeleteProduct = (prodObj) => {
@@ -737,6 +774,13 @@ export default function NegocioElCheleApp() {
         clearPendingState();
         if (targetSup) {
           executeDeleteSupply(targetSup);
+        }
+      } else if (pendingAction === "reviewInvUpdate") {
+        setPriceAndStockUnlocked(true);
+        const targetPending = invUpdatePendingReview;
+        clearPendingState();
+        if (targetPending) {
+          openReviewInvUpdateDirectly(targetPending);
         }
       } else if (pendingAction === "financial") {
         setFinancialUnlocked(true);
@@ -1074,84 +1118,151 @@ export default function NegocioElCheleApp() {
     setEditSaleTxCode("");
   };
 
-  // --- ACTUALIZAR INVENTARIO DE INSUMOS CON HISTORIAL ---
+  // --- ACTUALIZAR INVENTARIO POR VENDEDOR (SIN CONTRASEÑA) + APROBACIÓN DEL DUEÑO ---
   const openUpdateInventoryModal = () => {
-    if (!priceAndStockUnlocked) {
-      openPasswordModal("priceAndStock");
-      return;
-    }
     const initialMap = {};
     supplies.forEach((s) => {
       initialMap[s.id] = "";
     });
     setInvDraftInputs(initialMap);
     setInvUpdateDate(new Date().toISOString().slice(0, 10));
-    setInvUpdateMode("entrada");
     setInvUpdateNote("");
     setUpdateInvModalOpen(true);
   };
 
-  const handleSaveInventoryUpdate = (e) => {
+  const handleSubmitVendorInventoryUpdate = (e) => {
     e.preventDefault();
-    const changedItems = [];
-
-    const updatedSupplies = supplies.map((sup) => {
-      const rawVal = invDraftInputs[sup.id];
-      if (rawVal === "" || rawVal === undefined) return sup;
-
-      const qty = parseFloat(rawVal);
-      if (Number.isNaN(qty) || qty < 0) return sup;
-
-      const prevStock = sup.stock;
-      let nextStock = prevStock;
-      let delta = 0;
-
-      if (invUpdateMode === "entrada") {
-        nextStock = prevStock + qty;
-        delta = qty;
-      } else if (invUpdateMode === "salida") {
-        nextStock = Math.max(0, prevStock - qty);
-        delta = nextStock - prevStock;
-      } else if (invUpdateMode === "conteo") {
-        nextStock = qty;
-        delta = nextStock - prevStock;
-      }
-
-      if (nextStock !== prevStock) {
-        changedItems.push({
-          supplyId: sup.id,
-          name: sup.name,
-          type: sup.type,
-          mode: invUpdateMode,
-          inputQty: qty,
-          previousStock: prevStock,
-          newStock: nextStock,
-          delta,
-        });
-      }
-
-      return { ...sup, stock: nextStock };
-    });
-
-    if (changedItems.length === 0) {
-      alert("Ingresa al menos una cantidad para actualizar el inventario.");
+    const vendorClean = invVendorName.trim();
+    if (!vendorClean) {
+      alert("Ingresa el nombre del vendedor que actualiza el inventario.");
       return;
     }
+
+    const proposedItems = [];
+
+    supplies.forEach((sup) => {
+      const rawVal = invDraftInputs[sup.id];
+      if (rawVal === "" || rawVal === undefined) return;
+
+      const actualQty = parseFloat(rawVal);
+      if (Number.isNaN(actualQty) || actualQty < 0) return;
+
+      const currentStock = sup.stock;
+      const diff = actualQty - currentStock;
+
+      proposedItems.push({
+        supplyId: sup.id,
+        name: sup.name,
+        type: sup.type,
+        currentStock,
+        actualStock: actualQty,
+        diff,
+      });
+    });
+
+    if (proposedItems.length === 0) {
+      alert("Ingresa al menos una cantidad actual para enviar a aprobación.");
+      return;
+    }
+
+    const pendingRecord = {
+      id: `pending-inv-${Date.now()}`,
+      vendorName: vendorClean,
+      date: invUpdateDate,
+      submittedAt: new Date().toLocaleString("es-SV"),
+      note: invUpdateNote.trim(),
+      status: "pending",
+      items: proposedItems,
+    };
+
+    setPendingInvUpdates([pendingRecord, ...pendingInvUpdates]);
+    setUpdateInvModalOpen(false);
+    setInvDraftInputs({});
+    setInvUpdateNote("");
+    alert(
+      `Registro enviado por ${vendorClean}. Quedará pendiente de aprobación del propietario antes de contarse en el inventario actual.`
+    );
+  };
+
+  const handleRequestReviewPendingInv = (pendingObj) => {
+    if (!priceAndStockUnlocked) {
+      openPasswordModal("reviewInvUpdate", pendingObj);
+      return;
+    }
+    openReviewInvUpdateDirectly(pendingObj);
+  };
+
+  const handleApproveInventoryUpdate = (e) => {
+    e.preventDefault();
+    if (!reviewingInvUpdate) return;
+
+    const finalItems = [];
+    const actualBySupplyId = new Map();
+
+    reviewingInvUpdate.items.forEach((it) => {
+      const rawEdited = reviewActualMap[it.supplyId];
+      const parsedEdited = parseFloat(rawEdited);
+      const finalActual =
+        rawEdited !== undefined &&
+        rawEdited !== "" &&
+        !Number.isNaN(parsedEdited) &&
+        parsedEdited >= 0
+          ? parsedEdited
+          : it.actualStock;
+
+      const currentSup = supplies.find((s) => s.id === it.supplyId);
+      const baseStock = currentSup ? currentSup.stock : it.currentStock;
+      const delta = finalActual - baseStock;
+
+      actualBySupplyId.set(it.supplyId, finalActual);
+      finalItems.push({
+        supplyId: it.supplyId,
+        name: it.name,
+        type: it.type,
+        previousStock: baseStock,
+        newStock: finalActual,
+        delta,
+      });
+    });
+
+    const updatedSupplies = supplies.map((sup) =>
+      actualBySupplyId.has(sup.id)
+        ? { ...sup, stock: actualBySupplyId.get(sup.id) }
+        : sup
+    );
 
     setSupplies(updatedSupplies);
     setProducts(syncProductsWithSharedSupplies(products, updatedSupplies));
 
-    const newLogEntry = {
+    const approvedLog = {
       id: `log-${Date.now()}`,
-      date: invUpdateDate,
+      date: reviewingInvUpdate.date,
       recordedAt: new Date().toLocaleString("es-SV"),
-      mode: invUpdateMode,
-      note: invUpdateNote.trim(),
-      items: changedItems,
+      vendorName: reviewingInvUpdate.vendorName,
+      approvedBy: "Propietario",
+      note: reviewingInvUpdate.note || "",
+      items: finalItems,
     };
 
-    setInventoryLogs([newLogEntry, ...inventoryLogs]);
-    setUpdateInvModalOpen(false);
+    setInventoryLogs([approvedLog, ...inventoryLogs]);
+    setPendingInvUpdates(
+      pendingInvUpdates.filter((p) => p.id !== reviewingInvUpdate.id)
+    );
+    setReviewingInvUpdate(null);
+    setReviewActualMap({});
+  };
+
+  const handleRejectPendingInvUpdate = (pendingObj) => {
+    const confirmed = window.confirm(
+      `¿Rechazar y descartar la actualización de inventario enviada por ${pendingObj.vendorName}? No se aplicará al inventario actual.`
+    );
+    if (!confirmed) return;
+    setPendingInvUpdates(
+      pendingInvUpdates.filter((p) => p.id !== pendingObj.id)
+    );
+    if (reviewingInvUpdate?.id === pendingObj.id) {
+      setReviewingInvUpdate(null);
+    }
   };
 
   // --- VENTAS Y CARRITO ---
@@ -1748,12 +1859,13 @@ export default function NegocioElCheleApp() {
       log.items.map((it) => ({
         Fecha_Movimiento: log.date,
         Registrado: log.recordedAt,
-        Tipo_Actualizacion: log.mode,
+        Vendedor: log.vendorName || "",
+        Aprobado_Por: log.approvedBy || "Propietario",
         Insumo: it.name,
         Categoria: it.type,
-        Cantidad_Ingresada: it.inputQty,
         Stock_Anterior: it.previousStock,
-        Stock_Nuevo: it.newStock,
+        Stock_Actual_Aprobado: it.newStock,
+        Diferencia: it.delta,
         Nota: log.note || "",
       }))
     );
@@ -2043,6 +2155,8 @@ export default function NegocioElCheleApp() {
                   ? "Desbloquear Eliminación de Producto"
                   : pendingAction === "deleteSupply"
                   ? "Desbloquear Eliminación de Insumo"
+                  : pendingAction === "reviewInvUpdate"
+                  ? "Aprobación del Propietario"
                   : "Desbloquear Modificación de Inventario"}
               </span>
             </div>
@@ -2059,6 +2173,8 @@ export default function NegocioElCheleApp() {
                 ? "Ingresa la contraseña del dueño para eliminar productos del menú."
                 : pendingAction === "deleteSupply"
                 ? "Ingresa la contraseña del dueño para eliminar insumos del inventario."
+                : pendingAction === "reviewInvUpdate"
+                ? "Ingresa la contraseña del propietario para revisar y aprobar la actualización de inventario."
                 : "Ingresa la contraseña del dueño para modificar productos, insumos, precios o stock."}
             </p>
             <input
@@ -2603,21 +2719,22 @@ export default function NegocioElCheleApp() {
         </div>
       )}
 
-      {/* MODAL ACTUALIZAR INVENTARIO */}
+      {/* VENTANA EMERGENTE VENDEDOR: ACTUALIZAR INVENTARIO (SIN CONTRASEÑA) */}
       {updateInvModalOpen && (
         <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
           <form
-            onSubmit={handleSaveInventoryUpdate}
-            className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-3xl w-full max-h-[90vh] flex flex-col"
+            onSubmit={handleSubmitVendorInventoryUpdate}
+            className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-4xl w-full max-h-[90vh] flex flex-col"
           >
             <div className="p-5 border-b flex justify-between items-center">
               <div>
                 <h3 className="text-lg font-bold text-slate-900">
-                  Actualizar Inventario de Materiales e Insumos
+                  Actualizar Inventario — Registro de Vendedor
                 </h3>
                 <p className="text-xs text-slate-500">
-                  Registra cantidades y se guardará automáticamente en el
-                  historial.
+                  Coloca lo actual en cada insumo y el nombre del vendedor.
+                  Requerirá aprobación del propietario para contar en el
+                  inventario actual.
                 </p>
               </div>
               <button
@@ -2631,43 +2748,43 @@ export default function NegocioElCheleApp() {
 
             <div className="p-5 border-b bg-slate-50 grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1">
-                  Fecha del registro
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Nombre del vendedor *
+                </label>
+                <input
+                  type="text"
+                  required
+                  autoFocus
+                  placeholder="Ej. Kat, Gab..."
+                  value={invVendorName}
+                  onChange={(e) => setInvVendorName(e.target.value)}
+                  className="w-full p-2 border border-slate-300 rounded-xl bg-white text-sm font-semibold"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Fecha del conteo
                 </label>
                 <input
                   type="date"
                   required
                   value={invUpdateDate}
                   onChange={(e) => setInvUpdateDate(e.target.value)}
-                  className="w-full p-2 border rounded-xl bg-white text-sm"
+                  className="w-full p-2 border border-slate-300 rounded-xl bg-white text-sm"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1">
-                  Tipo de actualización
-                </label>
-                <select
-                  value={invUpdateMode}
-                  onChange={(e) => setInvUpdateMode(e.target.value)}
-                  className="w-full p-2 border rounded-xl bg-white text-sm font-medium"
-                >
-                  <option value="entrada">Sumar entrada (+)</option>
-                  <option value="salida">Restar salida (-)</option>
-                  <option value="conteo">Fijar stock exacto (=)</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1">
-                  Nota / Referencia
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Nota / Observación
                 </label>
                 <input
                   type="text"
-                  placeholder="Ej. Compra de insumos del día"
+                  placeholder="Ej. Conteo de cierre o turno"
                   value={invUpdateNote}
                   onChange={(e) => setInvUpdateNote(e.target.value)}
-                  className="w-full p-2 border rounded-xl bg-white text-sm"
+                  className="w-full p-2 border border-slate-300 rounded-xl bg-white text-sm"
                 />
               </div>
             </div>
@@ -2677,45 +2794,65 @@ export default function NegocioElCheleApp() {
                 <thead className="bg-slate-100 border-b text-xs uppercase text-slate-600 sticky top-0">
                   <tr>
                     <th className="p-2.5">Material / Insumo</th>
-                    <th className="p-2.5">Tipo</th>
                     <th className="p-2.5">Stock actual</th>
-                    <th className="p-2.5">
-                      {invUpdateMode === "entrada"
-                        ? "Cantidad a sumar"
-                        : invUpdateMode === "salida"
-                        ? "Cantidad a restar"
-                        : "Nuevo stock"}
-                    </th>
+                    <th className="p-2.5">Lo actual</th>
+                    <th className="p-2.5">Diferencia (+ / -)</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y">
-                  {supplies.map((sup) => (
-                    <tr key={sup.id} className="hover:bg-slate-50">
-                      <td className="p-2.5 font-medium">{sup.name}</td>
-                      <td className="p-2.5 text-slate-500 text-xs">
-                        {sup.type}
-                      </td>
-                      <td className="p-2.5 font-bold text-slate-700">
-                        {sup.stock}
-                      </td>
-                      <td className="p-2.5">
-                        <input
-                          type="number"
-                          step="any"
-                          min="0"
-                          placeholder="—"
-                          value={invDraftInputs[sup.id] ?? ""}
-                          onChange={(e) =>
-                            setInvDraftInputs({
-                              ...invDraftInputs,
-                              [sup.id]: e.target.value,
-                            })
-                          }
-                          className="w-28 p-1.5 border border-slate-300 rounded-lg bg-white font-semibold"
-                        />
-                      </td>
-                    </tr>
-                  ))}
+                  {supplies.map((sup) => {
+                    const rawVal = invDraftInputs[sup.id] ?? "";
+                    const hasVal = rawVal !== "" && !Number.isNaN(parseFloat(rawVal));
+                    const actualNum = hasVal ? Math.max(0, parseFloat(rawVal)) : null;
+                    const diffNum = hasVal ? actualNum - sup.stock : null;
+
+                    return (
+                      <tr key={sup.id} className="hover:bg-slate-50">
+                        <td className="p-2.5">
+                          <p className="font-semibold text-slate-900">
+                            {sup.name}
+                          </p>
+                          <p className="text-[11px] text-slate-500">{sup.type}</p>
+                        </td>
+                        <td className="p-2.5 font-bold text-slate-700">
+                          {sup.stock}
+                        </td>
+                        <td className="p-2.5">
+                          <input
+                            type="number"
+                            step="any"
+                            min="0"
+                            placeholder="—"
+                            value={rawVal}
+                            onChange={(e) =>
+                              setInvDraftInputs({
+                                ...invDraftInputs,
+                                [sup.id]: e.target.value,
+                              })
+                            }
+                            className="w-28 p-1.5 border border-slate-300 rounded-lg bg-white font-semibold"
+                          />
+                        </td>
+                        <td className="p-2.5">
+                          {diffNum === null ? (
+                            <span className="text-xs text-slate-400">—</span>
+                          ) : (
+                            <span
+                              className={`inline-block px-2.5 py-0.5 rounded-full text-xs font-extrabold ${
+                                diffNum > 0
+                                  ? "bg-emerald-100 text-emerald-800"
+                                  : diffNum < 0
+                                  ? "bg-red-100 text-red-800"
+                                  : "bg-slate-100 text-slate-700"
+                              }`}
+                            >
+                              {formatSignedDelta(diffNum)}
+                            </span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -2732,8 +2869,135 @@ export default function NegocioElCheleApp() {
                 type="submit"
                 className="px-5 py-2 rounded-xl bg-green-600 hover:bg-green-700 text-white text-sm font-bold"
               >
-                Guardar Actualización
+                Guardar y Enviar a Aprobación
               </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* VENTANA EMERGENTE PROPIETARIO: APROBAR ACTUALIZACIÓN DE INVENTARIO */}
+      {reviewingInvUpdate && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+          <form
+            onSubmit={handleApproveInventoryUpdate}
+            className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-4xl w-full max-h-[90vh] flex flex-col"
+          >
+            <div className="p-5 border-b flex justify-between items-center">
+              <div>
+                <h3 className="text-lg font-bold text-slate-900">
+                  Aprobar Actualización de Inventario
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Vendedor: <strong>{reviewingInvUpdate.vendorName}</strong> ·
+                  Fecha: {reviewingInvUpdate.date} · Enviado:{" "}
+                  {reviewingInvUpdate.submittedAt}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setReviewingInvUpdate(null)}
+                className="p-1.5 rounded-lg hover:bg-slate-100"
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            {reviewingInvUpdate.note && (
+              <div className="px-5 py-2.5 bg-amber-50 border-b border-amber-200 text-xs text-amber-950">
+                <strong>Nota del vendedor:</strong> {reviewingInvUpdate.note}
+              </div>
+            )}
+
+            <div className="p-5 overflow-y-auto flex-1">
+              <table className="w-full text-left border-collapse text-sm">
+                <thead className="bg-slate-100 border-b text-xs uppercase text-slate-600 sticky top-0">
+                  <tr>
+                    <th className="p-2.5">Insumo</th>
+                    <th className="p-2.5">Stock en sistema</th>
+                    <th className="p-2.5">Lo actual (editable)</th>
+                    <th className="p-2.5">Diferencia (+ / -)</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y">
+                  {reviewingInvUpdate.items.map((it) => {
+                    const liveSup = supplies.find((s) => s.id === it.supplyId);
+                    const baseStock = liveSup ? liveSup.stock : it.currentStock;
+                    const rawVal = reviewActualMap[it.supplyId] ?? String(it.actualStock);
+                    const parsedVal = parseFloat(rawVal);
+                    const finalActual =
+                      !Number.isNaN(parsedVal) && parsedVal >= 0
+                        ? parsedVal
+                        : it.actualStock;
+                    const diffVal = finalActual - baseStock;
+
+                    return (
+                      <tr key={it.supplyId} className="hover:bg-slate-50">
+                        <td className="p-2.5 font-semibold text-slate-900">
+                          {it.name}
+                        </td>
+                        <td className="p-2.5 font-bold text-slate-700">
+                          {baseStock}
+                        </td>
+                        <td className="p-2.5">
+                          <input
+                            type="number"
+                            step="any"
+                            min="0"
+                            value={rawVal}
+                            onChange={(e) =>
+                              setReviewActualMap({
+                                ...reviewActualMap,
+                                [it.supplyId]: e.target.value,
+                              })
+                            }
+                            className="w-28 p-1.5 border border-slate-300 rounded-lg bg-white font-bold"
+                          />
+                        </td>
+                        <td className="p-2.5">
+                          <span
+                            className={`inline-block px-2.5 py-0.5 rounded-full text-xs font-extrabold ${
+                              diffVal > 0
+                                ? "bg-emerald-100 text-emerald-800"
+                                : diffVal < 0
+                                ? "bg-red-100 text-red-800"
+                                : "bg-slate-100 text-slate-700"
+                            }`}
+                          >
+                            {formatSignedDelta(diffVal)}
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="p-4 border-t bg-slate-50 flex flex-wrap justify-between items-center gap-2">
+              <button
+                type="button"
+                onClick={() => handleRejectPendingInvUpdate(reviewingInvUpdate)}
+                className="px-4 py-2 rounded-xl border border-red-300 bg-red-50 text-red-700 hover:bg-red-100 text-xs font-bold"
+              >
+                Rechazar Registro
+              </button>
+
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setReviewingInvUpdate(null)}
+                  className="px-4 py-2 rounded-xl border border-slate-300 text-sm font-medium hover:bg-white"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold flex items-center gap-1.5"
+                >
+                  <ShieldCheck size={16} /> Aprobar y Aplicar al Inventario
+                </button>
+              </div>
             </div>
           </form>
         </div>
@@ -2772,6 +3036,11 @@ export default function NegocioElCheleApp() {
               }`}
             >
               <Package size={17} /> Inventario
+              {pendingInvUpdates.length > 0 && (
+                <span className="ml-1 inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-extrabold bg-amber-400 text-slate-950">
+                  {pendingInvUpdates.length}
+                </span>
+              )}
             </button>
 
             <button
@@ -3070,8 +3339,9 @@ export default function NegocioElCheleApp() {
                   Inventario Diario y Control de Stock
                 </h2>
                 <p className="text-sm text-slate-500">
-                  Cualquier modificación, importación o eliminación en el
-                  inventario requiere contraseña.
+                  El vendedor puede registrar actualizaciones sin contraseña; el
+                  propietario debe aprobarlas para que cuenten en el
+                  inventario actual.
                 </p>
                 {importFeedback && (
                   <p className="text-xs font-bold text-blue-700 mt-1">
@@ -3103,7 +3373,6 @@ export default function NegocioElCheleApp() {
                   onClick={openUpdateInventoryModal}
                   className="flex items-center gap-1.5 bg-green-600 hover:bg-green-700 text-white px-4 py-2 rounded-xl text-sm font-bold shadow-sm transition"
                 >
-                  {!priceAndStockUnlocked && <Lock size={15} />}
                   <ClipboardCheck size={17} /> Actualizar inventario
                 </button>
 
@@ -3139,6 +3408,100 @@ export default function NegocioElCheleApp() {
                 </button>
               </div>
             </div>
+
+            {/* ACTUALIZACIONES PENDIENTES DE APROBACIÓN DEL PROPIETARIO */}
+            {pendingInvUpdates.length > 0 && (
+              <div className="bg-amber-50/80 p-5 rounded-2xl shadow-sm border border-amber-300 space-y-4">
+                <div className="flex flex-wrap justify-between items-center gap-2">
+                  <div className="flex items-center gap-2 text-amber-950">
+                    <ShieldCheck size={22} className="text-amber-600" />
+                    <div>
+                      <h3 className="font-bold">
+                        Actualizaciones Pendientes de Aprobación del Propietario
+                        ({pendingInvUpdates.length})
+                      </h3>
+                      <p className="text-xs text-amber-800">
+                        Estos conteos aún NO se suman ni restan al inventario
+                        actual hasta que el propietario los apruebe.
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="space-y-3">
+                  {pendingInvUpdates.map((pend) => (
+                    <div
+                      key={pend.id}
+                      className="p-4 rounded-xl border border-amber-300 bg-white space-y-2.5"
+                    >
+                      <div className="flex flex-wrap justify-between items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2 text-xs">
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-blue-100 text-blue-900 font-extrabold">
+                            <UserCheck size={13} /> Vendedor: {pend.vendorName}
+                          </span>
+                          <span className="font-bold text-slate-700">
+                            Fecha: {pend.date}
+                          </span>
+                          <span className="text-slate-500">
+                            · Enviado: {pend.submittedAt}
+                          </span>
+                        </div>
+
+                        <div className="flex gap-2">
+                          <button
+                            type="button"
+                            onClick={() => handleRequestReviewPendingInv(pend)}
+                            className="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold"
+                          >
+                            {!priceAndStockUnlocked && <Lock size={12} />}
+                            <Check size={14} /> Revisar y Aprobar
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleRejectPendingInvUpdate(pend)}
+                            className="px-3 py-1.5 rounded-lg border border-red-200 bg-red-50 text-red-700 hover:bg-red-100 text-xs font-bold"
+                          >
+                            Rechazar
+                          </button>
+                        </div>
+                      </div>
+
+                      {pend.note && (
+                        <p className="text-xs text-slate-600 italic">
+                          Nota: {pend.note}
+                        </p>
+                      )}
+
+                      <div className="flex flex-wrap gap-2 pt-1">
+                        {pend.items.map((it, idx) => (
+                          <span
+                            key={`${pend.id}-${idx}`}
+                            className="text-xs bg-slate-50 border border-slate-200 px-2.5 py-1 rounded-lg font-medium"
+                          >
+                            <strong>{it.name}:</strong> actual {it.currentStock}{" "}
+                            → reportado{" "}
+                            <span className="font-bold text-slate-900">
+                              {it.actualStock}
+                            </span>{" "}
+                            <span
+                              className={`font-extrabold ${
+                                it.diff > 0
+                                  ? "text-emerald-700"
+                                  : it.diff < 0
+                                  ? "text-red-700"
+                                  : "text-slate-600"
+                              }`}
+                            >
+                              ({formatSignedDelta(it.diff)})
+                            </span>
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {/* Productos del Menú */}
             <div className="bg-white p-5 rounded-2xl shadow-sm border border-slate-200 space-y-4">
@@ -3537,16 +3900,17 @@ export default function NegocioElCheleApp() {
               </div>
             </div>
 
-            {/* Historial de Actualizaciones de Inventario */}
+            {/* Historial de Actualizaciones de Inventario Aprobadas */}
             <div className="bg-white p-5 rounded-2xl shadow-sm border border-slate-200 space-y-4">
               <h3 className="font-bold text-slate-800">
-                Historial de Actualizaciones de Inventario
+                Historial de Actualizaciones de Inventario (Aprobadas)
               </h3>
 
               {inventoryLogs.length === 0 ? (
                 <p className="text-sm text-slate-400 py-4">
-                  Aún no hay actualizaciones registradas. Usa el botón{" "}
-                  <strong>Actualizar inventario</strong> para registrar una.
+                  Aún no hay actualizaciones aprobadas. Usa{" "}
+                  <strong>Actualizar inventario</strong> y luego aprueba el
+                  registro desde el propietario.
                 </p>
               ) : (
                 <div className="space-y-3">
@@ -3556,11 +3920,16 @@ export default function NegocioElCheleApp() {
                       className="p-4 rounded-xl border border-slate-200 bg-slate-50 space-y-2"
                     >
                       <div className="flex flex-wrap justify-between items-center gap-2 text-xs">
-                        <div className="flex items-center gap-2 font-bold text-slate-800">
+                        <div className="flex flex-wrap items-center gap-2 font-bold text-slate-800">
                           <Calendar size={14} className="text-blue-700" />
                           <span>Fecha: {log.date}</span>
-                          <span className="px-2 py-0.5 rounded-full bg-blue-100 text-blue-800 uppercase">
-                            {log.mode}
+                          {log.vendorName && (
+                            <span className="px-2 py-0.5 rounded-full bg-blue-100 text-blue-800">
+                              Vendedor: {log.vendorName}
+                            </span>
+                          )}
+                          <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
+                            Aprobado
                           </span>
                         </div>
                         <span className="text-slate-500">
@@ -3584,7 +3953,7 @@ export default function NegocioElCheleApp() {
                             <span className="text-blue-800 font-bold">
                               {it.newStock}
                             </span>{" "}
-                            ({it.delta >= 0 ? `+${it.delta}` : it.delta})
+                            ({formatSignedDelta(it.delta)})
                           </span>
                         ))}
                       </div>
