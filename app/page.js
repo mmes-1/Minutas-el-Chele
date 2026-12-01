@@ -477,14 +477,6 @@ export default function App() {
     }
   };
 
-  // Siempre pide contraseña (incluso si ya estaba desbloqueado) para Registrar Insumo / Compra
-  const requestStrictPasswordAction = (actionFn) => {
-    setPendingOwnerAction(() => actionFn);
-    setPasswordInput("");
-    setPasswordError("");
-    setPasswordModalOpen(true);
-  };
-
   const handlePasswordSubmit = (e) => {
     e.preventDefault();
     if (passwordInput === OWNER_PASSWORD) {
@@ -754,9 +746,9 @@ export default function App() {
     );
   };
 
-  // --- REGISTRAR COMPRA / INSUMO (PROTEGIDO CON CONTRASEÑA SIEMPRE) ---
+  // --- REGISTRAR COMPRA / INSUMO (RESPETA ESTADO DUEÑO ACTIVO) ---
   const openRegisterSupplyModal = () => {
-    requestStrictPasswordAction(() => {
+    requestOwnerAction(() => {
       setSupplyTargetId("NEW");
       setNewSupplyName("");
       setNewSupplyType("Minutas");
@@ -2558,7 +2550,11 @@ export default function App() {
                     onClick={openRegisterSupplyModal}
                     className="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center gap-1.5 shadow"
                   >
-                    <Lock size={13} className="text-amber-400" />
+                    {isOwnerUnlocked ? (
+                      <Unlock size={13} className="text-emerald-400" />
+                    ) : (
+                      <Lock size={13} className="text-amber-400" />
+                    )}
                     <span>Registrar Insumo / Compra</span>
                   </button>
                 </div>
