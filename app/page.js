@@ -30,6 +30,9 @@ import {
   Clock,
   UserCheck,
   ShieldCheck,
+  TrendingUp,
+  TrendingDown,
+  Minus as MinusIcon,
 } from "lucide-react";
 
 const OWNER_PASSWORD = "Negocio2026";
@@ -126,57 +129,47 @@ const INITIAL_MENU = [
 ];
 
 const INITIAL_SUPPLIES = [
-  { id: "s1", name: "vasos de licuados", type: "Empaques", stock: 600 },
-  { id: "s2", name: "vasos de minutas", type: "Empaques", stock: 300 },
-  { id: "s3", name: "bandeja 11,1x11,1,x6,3", type: "Empaques", stock: 400 },
-  { id: "s4", name: "stickers", type: "Empaques", stock: 0 },
-  { id: "s5", name: "tenedores", type: "Empaques", stock: 300 },
-  { id: "s6", name: "cucharas", type: "Empaques", stock: 300 },
-  { id: "s7", name: "pajillas sin emboltorio azul", type: "Empaques", stock: 300 },
-  { id: "s8", name: "pajillas con emboltorio", type: "Empaques", stock: 340 },
-  { id: "s9", name: "servilletas", type: "Empaques", stock: 1000 },
-  {
-    id: "s10",
-    name: "Bolsas para guardar la fruta picada",
-    type: "Empaques",
-    stock: 300,
-  },
-  { id: "s11", name: "Jarabes", type: "Materia Prima", stock: 8 },
-  { id: "s12", name: "Jalea de tamarindo", type: "Materia Prima", stock: 0 },
-  { id: "s13", name: "Guineo", type: "Materia Prima", stock: 36 },
-  { id: "s14", name: "Fresas", type: "Materia Prima", stock: 0 },
-  { id: "s15", name: "Piña", type: "Materia Prima", stock: 3 },
-  { id: "s16", name: "Sal", type: "Materia Prima", stock: 0 },
-  { id: "s17", name: "Limon", type: "Materia Prima", stock: 200 },
-  { id: "s18", name: "Chile", type: "Materia Prima", stock: 1 },
-  { id: "s19", name: "Aiuashte", type: "Materia Prima", stock: 1 },
-  { id: "s20", name: "Salsa negra", type: "Materia Prima", stock: 1 },
-  { id: "s21", name: "Tajin", type: "Materia Prima", stock: 0 },
-  { id: "s22", name: "Chamoy", type: "Materia Prima", stock: 0 },
-  { id: "s23", name: "Leche condensada", type: "Materia Prima", stock: 0 },
-  { id: "s24", name: "Chocolate", type: "Materia Prima", stock: 0 },
-  { id: "s25", name: "Picsi", type: "Materia Prima", stock: 0 },
-  { id: "s26", name: "Crispy", type: "Materia Prima", stock: 0 },
-  { id: "s27", name: "Nachos", type: "Materia Prima", stock: 72 },
-  { id: "s28", name: "Jalapeños", type: "Materia Prima", stock: 0 },
-  { id: "s29", name: "Hielo", type: "Materia Prima", stock: 400 },
-  { id: "s30", name: "Gomita", type: "Materia Prima", stock: 0 },
-  { id: "s31", name: "Mango", type: "Materia Prima", stock: 0 },
-  { id: "s32", name: "Pepino", type: "Materia Prima", stock: 25 },
-  { id: "s33", name: "Tomate", type: "Materia Prima", stock: 75 },
-  { id: "s34", name: "Cebolla", type: "Materia Prima", stock: 0 },
-  { id: "s35", name: "Cilantro", type: "Materia Prima", stock: 0 },
-  { id: "s36", name: "Jicama", type: "Materia Prima", stock: 0 },
-  { id: "s37", name: "Camaron (lote 1)", type: "Materia Prima", stock: 2000 },
-  { id: "s38", name: "Camaron (lote 2)", type: "Materia Prima", stock: 2000 },
-  {
-    id: "s39",
-    name: "agua alpina en botella",
-    type: "Materia Prima",
-    stock: 72,
-  },
-  { id: "s40", name: "lata sutida soda", type: "Materia Prima", stock: 24 },
-  { id: "s41", name: "lata coca cola soda", type: "Materia Prima", stock: 48 },
+  { id: "s1", name: "vasos de licuados", type: "Empaques", stock: 600, unitsBought: 0, qtyPerUnit: 1, unitPrice: 0 },
+  { id: "s2", name: "vasos de minutas", type: "Empaques", stock: 300, unitsBought: 0, qtyPerUnit: 1, unitPrice: 0 },
+  { id: "s3", name: "bandeja 11,1x11,1,x6,3", type: "Empaques", stock: 400, unitsBought: 0, qtyPerUnit: 1, unitPrice: 0 },
+  { id: "s4", name: "stickers", type: "Empaques", stock: 0, unitsBought: 0, qtyPerUnit: 1, unitPrice: 0 },
+  { id: "s5", name: "tenedores", type: "Empaques", stock: 300, unitsBought: 0, qtyPerUnit: 1, unitPrice: 0 },
+  { id: "s6", name: "cucharas", type: "Empaques", stock: 300, unitsBought: 0, qtyPerUnit: 1, unitPrice: 0 },
+  { id: "s7", name: "pajillas sin emboltorio azul", type: "Empaques", stock: 300, unitsBought: 0, qtyPerUnit: 1, unitPrice: 0 },
+  { id: "s8", name: "pajillas con emboltorio", type: "Empaques", stock: 340, unitsBought: 0, qtyPerUnit: 1, unitPrice: 0 },
+  { id: "s9", name: "servilletas", type: "Empaques", stock: 1000, unitsBought: 0, qtyPerUnit: 1, unitPrice: 0 },
+  { id: "s10", name: "Bolsas para guardar la fruta picada", type: "Empaques", stock: 300, unitsBought: 0, qtyPerUnit: 1, unitPrice: 0 },
+  { id: "s11", name: "Jarabes", type: "Materia Prima", stock: 8, unitsBought: 0, qtyPerUnit: 1, unitPrice: 0 },
+  { id: "s12", name: "Jalea de tamarindo", type: "Materia Prima", stock: 0, unitsBought: 0, qtyPerUnit: 1, unitPrice: 0 },
+  { id: "s13", name: "Guineo", type: "Materia Prima", stock: 36, unitsBought: 0, qtyPerUnit: 1, unitPrice: 0 },
+  { id: "s14", name: "Fresas", type: "Materia Prima", stock: 0, unitsBought: 0, qtyPerUnit: 1, unitPrice: 0 },
+  { id: "s15", name: "Piña", type: "Materia Prima", stock: 3, unitsBought: 0, qtyPerUnit: 1, unitPrice: 0 },
+  { id: "s16", name: "Sal", type: "Materia Prima", stock: 0, unitsBought: 0, qtyPerUnit: 1, unitPrice: 0 },
+  { id: "s17", name: "Limon", type: "Materia Prima", stock: 200, unitsBought: 0, qtyPerUnit: 1, unitPrice: 0 },
+  { id: "s18", name: "Chile", type: "Materia Prima", stock: 1, unitsBought: 0, qtyPerUnit: 1, unitPrice: 0 },
+  { id: "s19", name: "Aiuashte", type: "Materia Prima", stock: 1, unitsBought: 0, qtyPerUnit: 1, unitPrice: 0 },
+  { id: "s20", name: "Salsa negra", type: "Materia Prima", stock: 1, unitsBought: 0, qtyPerUnit: 1, unitPrice: 0 },
+  { id: "s21", name: "Tajin", type: "Materia Prima", stock: 0, unitsBought: 0, qtyPerUnit: 1, unitPrice: 0 },
+  { id: "s22", name: "Chamoy", type: "Materia Prima", stock: 0, unitsBought: 0, qtyPerUnit: 1, unitPrice: 0 },
+  { id: "s23", name: "Leche condensada", type: "Materia Prima", stock: 0, unitsBought: 0, qtyPerUnit: 1, unitPrice: 0 },
+  { id: "s24", name: "Chocolate", type: "Materia Prima", stock: 0, unitsBought: 0, qtyPerUnit: 1, unitPrice: 0 },
+  { id: "s25", name: "Picsi", type: "Materia Prima", stock: 0, unitsBought: 0, qtyPerUnit: 1, unitPrice: 0 },
+  { id: "s26", name: "Crispy", type: "Materia Prima", stock: 0, unitsBought: 0, qtyPerUnit: 1, unitPrice: 0 },
+  { id: "s27", name: "Nachos", type: "Materia Prima", stock: 72, unitsBought: 0, qtyPerUnit: 1, unitPrice: 0 },
+  { id: "s28", name: "Jalapeños", type: "Materia Prima", stock: 0, unitsBought: 0, qtyPerUnit: 1, unitPrice: 0 },
+  { id: "s29", name: "Hielo", type: "Materia Prima", stock: 400, unitsBought: 0, qtyPerUnit: 1, unitPrice: 0 },
+  { id: "s30", name: "Gomita", type: "Materia Prima", stock: 0, unitsBought: 0, qtyPerUnit: 1, unitPrice: 0 },
+  { id: "s31", name: "Mango", type: "Materia Prima", stock: 0, unitsBought: 0, qtyPerUnit: 1, unitPrice: 0 },
+  { id: "s32", name: "Pepino", type: "Materia Prima", stock: 25, unitsBought: 0, qtyPerUnit: 1, unitPrice: 0 },
+  { id: "s33", name: "Tomate", type: "Materia Prima", stock: 75, unitsBought: 0, qtyPerUnit: 1, unitPrice: 0 },
+  { id: "s34", name: "Cebolla", type: "Materia Prima", stock: 0, unitsBought: 0, qtyPerUnit: 1, unitPrice: 0 },
+  { id: "s35", name: "Cilantro", type: "Materia Prima", stock: 0, unitsBought: 0, qtyPerUnit: 1, unitPrice: 0 },
+  { id: "s36", name: "Jicama", type: "Materia Prima", stock: 0, unitsBought: 0, qtyPerUnit: 1, unitPrice: 0 },
+  { id: "s37", name: "Camaron (lote 1)", type: "Materia Prima", stock: 2000, unitsBought: 0, qtyPerUnit: 1, unitPrice: 0 },
+  { id: "s38", name: "Camaron (lote 2)", type: "Materia Prima", stock: 2000, unitsBought: 0, qtyPerUnit: 1, unitPrice: 0 },
+  { id: "s39", name: "agua alpina en botella", type: "Materia Prima", stock: 72, unitsBought: 0, qtyPerUnit: 1, unitPrice: 0 },
+  { id: "s40", name: "lata sutida soda", type: "Materia Prima", stock: 24, unitsBought: 0, qtyPerUnit: 1, unitPrice: 0 },
+  { id: "s41", name: "lata coca cola soda", type: "Materia Prima", stock: 48, unitsBought: 0, qtyPerUnit: 1, unitPrice: 0 },
 ];
 
 const INITIAL_EMPLOYEES = [
@@ -282,6 +275,24 @@ function formatSignedDelta(delta) {
   if (num > 0) return `+${num} (Más)`;
   if (num < 0) return `${num} (Menos)`;
   return "0 (Igual)";
+}
+
+function computeSupplyPurchaseMetrics(sup) {
+  const unitsBought = Math.max(0, parseFloat(sup.unitsBought) || 0);
+  const qtyPerUnit = Math.max(0, parseFloat(sup.qtyPerUnit) || 0);
+  const unitPrice = Math.max(0, parseFloat(sup.unitPrice) || 0);
+  const boughtPieces = unitsBought * qtyPerUnit;
+  const totalPrice = unitsBought * unitPrice;
+  const costPerPiece = boughtPieces > 0 ? totalPrice / boughtPieces : 0;
+
+  return {
+    unitsBought,
+    qtyPerUnit,
+    unitPrice,
+    boughtPieces,
+    totalPrice,
+    costPerPiece,
+  };
 }
 
 function syncProductsWithSharedSupplies(prodList, supList) {
@@ -391,6 +402,7 @@ export default function NegocioElCheleApp() {
   const [activeTab, setActiveTab] = useState("pos");
   const [products, setProducts] = useState([]);
   const [supplies, setSupplies] = useState([]);
+  const [supplyPurchases, setSupplyPurchases] = useState([]);
   const [inventoryLogs, setInventoryLogs] = useState([]);
   const [pendingInvUpdates, setPendingInvUpdates] = useState([]);
   const [sales, setSales] = useState([]);
@@ -409,7 +421,7 @@ export default function NegocioElCheleApp() {
   const [transactionCode, setTransactionCode] = useState("");
   const [saleSuccess, setSaleSuccess] = useState(false);
 
-  // Contraseñas: Modificar/Eliminar Inventario, Financiero y Modificar/Eliminar/Aprobar Ventas o Inventario
+  // Contraseñas
   const [priceAndStockUnlocked, setPriceAndStockUnlocked] = useState(false);
   const [financialUnlocked, setFinancialUnlocked] = useState(false);
   const [salesEditUnlocked, setSalesEditUnlocked] = useState(false);
@@ -459,10 +471,29 @@ export default function NegocioElCheleApp() {
   const [reviewingInvUpdate, setReviewingInvUpdate] = useState(null);
   const [reviewActualMap, setReviewActualMap] = useState({});
 
-  // Crear nuevo insumo
+  // Panel lateral izquierdo: Crear / Registrar compra de insumo
   const [newSupplyName, setNewSupplyName] = useState("");
   const [newSupplyType, setNewSupplyType] = useState("Materia Prima");
-  const [newSupplyStock, setNewSupplyStock] = useState("");
+  const [newUnitsBought, setNewUnitsBought] = useState("1");
+  const [newQtyPerUnit, setNewQtyPerUnit] = useState("1");
+  const [newUnitPrice, setNewUnitPrice] = useState("0");
+  const [newSupplyStockOverride, setNewSupplyStockOverride] = useState("");
+  const [newSupplyDate, setNewSupplyDate] = useState(
+    new Date().toISOString().slice(0, 10)
+  );
+
+  // Modal para editar / registrar nueva compra de un insumo existente
+  const [editingSupply, setEditingSupply] = useState(null);
+  const [editSupName, setEditSupName] = useState("");
+  const [editSupType, setEditSupType] = useState("Materia Prima");
+  const [editSupMode, setEditSupMode] = useState("add"); // "add" suma compra al stock | "set" establece stock total
+  const [editSupUnitsBought, setEditSupUnitsBought] = useState("0");
+  const [editSupQtyPerUnit, setEditSupQtyPerUnit] = useState("1");
+  const [editSupUnitPrice, setEditSupUnitPrice] = useState("0");
+  const [editSupDirectStock, setEditSupDirectStock] = useState("0");
+  const [editSupDate, setEditSupDate] = useState(
+    new Date().toISOString().slice(0, 10)
+  );
 
   // Nuevo producto de menú + vinculación de insumos
   const [newProdName, setNewProdName] = useState("");
@@ -493,12 +524,13 @@ export default function NegocioElCheleApp() {
   const [newReinvDate, setNewReinvDate] = useState("2026-12-04");
 
   useEffect(() => {
-    const savedProducts = localStorage.getItem("chele_v7_products");
-    const savedSupplies = localStorage.getItem("chele_v7_supplies");
-    const savedInvLogs = localStorage.getItem("chele_v7_inv_logs");
-    const savedPendingInv = localStorage.getItem("chele_v7_pending_inv");
-    const savedSales = localStorage.getItem("chele_v7_sales");
-    const savedFinancial = localStorage.getItem("chele_v7_financial");
+    const savedProducts = localStorage.getItem("chele_v8_products");
+    const savedSupplies = localStorage.getItem("chele_v8_supplies");
+    const savedPurchases = localStorage.getItem("chele_v8_supply_purchases");
+    const savedInvLogs = localStorage.getItem("chele_v8_inv_logs");
+    const savedPendingInv = localStorage.getItem("chele_v8_pending_inv");
+    const savedSales = localStorage.getItem("chele_v8_sales");
+    const savedFinancial = localStorage.getItem("chele_v8_financial");
 
     const loadedSupplies = savedSupplies
       ? JSON.parse(savedSupplies)
@@ -520,6 +552,7 @@ export default function NegocioElCheleApp() {
     }));
 
     setSupplies(loadedSupplies);
+    setSupplyPurchases(savedPurchases ? JSON.parse(savedPurchases) : []);
     setProducts(syncProductsWithSharedSupplies(loadedProducts, loadedSupplies));
     setInventoryLogs(savedInvLogs ? JSON.parse(savedInvLogs) : []);
     setPendingInvUpdates(savedPendingInv ? JSON.parse(savedPendingInv) : []);
@@ -549,33 +582,40 @@ export default function NegocioElCheleApp() {
 
   useEffect(() => {
     if (products.length > 0) {
-      localStorage.setItem("chele_v7_products", JSON.stringify(products));
+      localStorage.setItem("chele_v8_products", JSON.stringify(products));
     }
   }, [products]);
 
   useEffect(() => {
     if (supplies.length > 0) {
-      localStorage.setItem("chele_v7_supplies", JSON.stringify(supplies));
+      localStorage.setItem("chele_v8_supplies", JSON.stringify(supplies));
     }
   }, [supplies]);
 
   useEffect(() => {
-    localStorage.setItem("chele_v7_inv_logs", JSON.stringify(inventoryLogs));
+    localStorage.setItem(
+      "chele_v8_supply_purchases",
+      JSON.stringify(supplyPurchases)
+    );
+  }, [supplyPurchases]);
+
+  useEffect(() => {
+    localStorage.setItem("chele_v8_inv_logs", JSON.stringify(inventoryLogs));
   }, [inventoryLogs]);
 
   useEffect(() => {
     localStorage.setItem(
-      "chele_v7_pending_inv",
+      "chele_v8_pending_inv",
       JSON.stringify(pendingInvUpdates)
     );
   }, [pendingInvUpdates]);
 
   useEffect(() => {
-    localStorage.setItem("chele_v7_sales", JSON.stringify(sales));
+    localStorage.setItem("chele_v8_sales", JSON.stringify(sales));
   }, [sales]);
 
   useEffect(() => {
-    localStorage.setItem("chele_v7_financial", JSON.stringify(financial));
+    localStorage.setItem("chele_v8_financial", JSON.stringify(financial));
   }, [financial]);
 
   const availableCategories = Array.from(
@@ -595,6 +635,73 @@ export default function NegocioElCheleApp() {
         .filter((t) => t.length > 0),
     ])
   );
+
+  // --- HISTORIAL DE COMPRAS Y TENDENCIA DE PRECIOS ---
+  const appendSupplyPurchaseRecord = (
+    supplyId,
+    supplyName,
+    supplyType,
+    unitsBought,
+    qtyPerUnit,
+    unitPrice,
+    addedStock,
+    dateStr
+  ) => {
+    const cleanUnits = Math.max(0, parseFloat(unitsBought) || 0);
+    const cleanPerUnit = Math.max(0, parseFloat(qtyPerUnit) || 0);
+    const cleanUnitPrice = Math.max(0, parseFloat(unitPrice) || 0);
+    const totalPrice = cleanUnits * cleanUnitPrice;
+    const totalPieces =
+      cleanUnits * cleanPerUnit > 0
+        ? cleanUnits * cleanPerUnit
+        : Math.max(0, parseFloat(addedStock) || 0);
+    const costPerPiece = totalPieces > 0 ? totalPrice / totalPieces : 0;
+
+    if (totalPrice <= 0 && totalPieces <= 0 && cleanUnitPrice <= 0) return;
+
+    const prevRecord = supplyPurchases.find(
+      (rec) =>
+        rec.supplyId === supplyId ||
+        rec.supplyName.toLowerCase() === supplyName.toLowerCase()
+    );
+
+    let priceTrend = "Primera compra";
+    let priceDiff = 0;
+    let pricePctChange = 0;
+
+    if (prevRecord && (parseFloat(prevRecord.unitPrice) || 0) > 0) {
+      const prevUnitPrice = parseFloat(prevRecord.unitPrice) || 0;
+      priceDiff = cleanUnitPrice - prevUnitPrice;
+      pricePctChange = (priceDiff / prevUnitPrice) * 100;
+      if (priceDiff > 0.0001) {
+        priceTrend = "Subió";
+      } else if (priceDiff < -0.0001) {
+        priceTrend = "Bajó";
+      } else {
+        priceTrend = "Igual";
+      }
+    }
+
+    const newRecord = {
+      id: `pur-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      supplyId,
+      supplyName,
+      supplyType,
+      date: dateStr || new Date().toISOString().slice(0, 10),
+      recordedAt: new Date().toLocaleString("es-SV"),
+      unitsBought: cleanUnits,
+      qtyPerUnit: cleanPerUnit,
+      totalPieces,
+      unitPrice: cleanUnitPrice,
+      totalPrice,
+      costPerPiece,
+      priceTrend,
+      priceDiff,
+      pricePctChange,
+    };
+
+    setSupplyPurchases((prev) => [newRecord, ...prev]);
+  };
 
   // --- CONTRASEÑA ---
   const clearPendingState = () => {
@@ -662,6 +769,18 @@ export default function NegocioElCheleApp() {
       setEditSelectedSupplyId(supplies[0].id);
     }
     setEditSelectedSupplyQty("1");
+  };
+
+  const openSupplyEditorDirectly = (supObj) => {
+    setEditingSupply(supObj);
+    setEditSupName(supObj.name || "");
+    setEditSupType(supObj.type || "Materia Prima");
+    setEditSupMode("add");
+    setEditSupUnitsBought("1");
+    setEditSupQtyPerUnit(String(supObj.qtyPerUnit || 1));
+    setEditSupUnitPrice(String(supObj.unitPrice || 0));
+    setEditSupDirectStock(String(supObj.stock ?? 0));
+    setEditSupDate(new Date().toISOString().slice(0, 10));
   };
 
   const openReviewInvUpdateDirectly = (pendingObj) => {
@@ -874,7 +993,15 @@ export default function NegocioElCheleApp() {
     }
   };
 
-  // --- CREAR Y ELIMINAR INSUMOS ---
+  // --- CREAR, COMPRAR Y EDITAR INSUMOS ---
+  const newUnitsNum = Math.max(0, parseFloat(newUnitsBought) || 0);
+  const newPerUnitNum = Math.max(0, parseFloat(newQtyPerUnit) || 0);
+  const newUnitPriceNum = Math.max(0, parseFloat(newUnitPrice) || 0);
+  const newCalculatedPieces = newUnitsNum * newPerUnitNum;
+  const newCalculatedTotalPrice = newUnitsNum * newUnitPriceNum;
+  const newCalculatedCostPerPiece =
+    newCalculatedPieces > 0 ? newCalculatedTotalPrice / newCalculatedPieces : 0;
+
   const handleAddSupply = (e) => {
     e.preventDefault();
     if (!newSupplyName.trim()) return;
@@ -883,23 +1010,105 @@ export default function NegocioElCheleApp() {
       return;
     }
 
-    const parsedStock = parseFloat(newSupplyStock);
+    const overrideNum = parseFloat(newSupplyStockOverride);
+    const finalStock =
+      newSupplyStockOverride !== "" && !Number.isNaN(overrideNum)
+        ? Math.max(0, overrideNum)
+        : Math.max(0, newCalculatedPieces);
+
+    const supId = `sup-${Date.now()}`;
     const createdSupply = {
-      id: `sup-${Date.now()}`,
+      id: supId,
       name: newSupplyName.trim(),
       type: newSupplyType,
-      stock: Number.isNaN(parsedStock) ? 0 : Math.max(0, parsedStock),
+      stock: finalStock,
+      unitsBought: newUnitsNum,
+      qtyPerUnit: newPerUnitNum || 1,
+      unitPrice: newUnitPriceNum,
     };
 
     const nextSupplies = [...supplies, createdSupply];
     setSupplies(nextSupplies);
     setProducts(syncProductsWithSharedSupplies(products, nextSupplies));
 
+    appendSupplyPurchaseRecord(
+      supId,
+      createdSupply.name,
+      createdSupply.type,
+      newUnitsNum,
+      newPerUnitNum || 1,
+      newUnitPriceNum,
+      finalStock,
+      newSupplyDate
+    );
+
     if (!newSelectedSupplyId) setNewSelectedSupplyId(createdSupply.id);
     if (!editSelectedSupplyId) setEditSelectedSupplyId(createdSupply.id);
 
     setNewSupplyName("");
-    setNewSupplyStock("");
+    setNewUnitsBought("1");
+    setNewQtyPerUnit("1");
+    setNewUnitPrice("0");
+    setNewSupplyStockOverride("");
+  };
+
+  const handleRequestEditSupply = (supObj) => {
+    if (!priceAndStockUnlocked) {
+      openPasswordModal("priceAndStock");
+      return;
+    }
+    openSupplyEditorDirectly(supObj);
+  };
+
+  const editUnitsNum = Math.max(0, parseFloat(editSupUnitsBought) || 0);
+  const editPerUnitNum = Math.max(0, parseFloat(editSupQtyPerUnit) || 0);
+  const editUnitPriceNum = Math.max(0, parseFloat(editSupUnitPrice) || 0);
+  const editAddedPieces = editUnitsNum * editPerUnitNum;
+  const editTotalPrice = editUnitsNum * editUnitPriceNum;
+  const editCostPerPiece =
+    editAddedPieces > 0 ? editTotalPrice / editAddedPieces : 0;
+
+  const handleSaveEditedSupply = (e) => {
+    e.preventDefault();
+    if (!editingSupply || !editSupName.trim()) return;
+
+    const cleanName = editSupName.trim();
+    const nextStock =
+      editSupMode === "add"
+        ? Math.max(0, (parseFloat(editingSupply.stock) || 0) + editAddedPieces)
+        : Math.max(0, parseFloat(editSupDirectStock) || 0);
+
+    const nextSupplies = supplies.map((s) =>
+      s.id === editingSupply.id
+        ? {
+            ...s,
+            name: cleanName,
+            type: editSupType,
+            stock: nextStock,
+            unitsBought: editUnitsNum,
+            qtyPerUnit: editPerUnitNum || 1,
+            unitPrice: editUnitPriceNum,
+          }
+        : s
+    );
+
+    setSupplies(nextSupplies);
+    setProducts(syncProductsWithSharedSupplies(products, nextSupplies));
+
+    if (editSupMode === "add" && (editAddedPieces > 0 || editTotalPrice > 0)) {
+      appendSupplyPurchaseRecord(
+        editingSupply.id,
+        cleanName,
+        editSupType,
+        editUnitsNum,
+        editPerUnitNum || 1,
+        editUnitPriceNum,
+        editAddedPieces,
+        editSupDate
+      );
+    }
+
+    setEditingSupply(null);
   };
 
   const handleDeleteSupply = (supObj) => {
@@ -1677,10 +1886,24 @@ export default function NegocioElCheleApp() {
                   ? row["Total disponible"]
                   : row.Stock;
               const stockNum = parseFloat(rawStock);
+              const unitsBought =
+                parseFloat(row["Unidades compradas"] ?? row.Unidades ?? 0) || 0;
+              const qtyPerUnit =
+                parseFloat(
+                  row["Trae por unidad"] ?? row["Por unidad"] ?? 1
+                ) || 1;
+              const unitPrice =
+                parseFloat(
+                  row["Precio por unidad ($)"] ?? row["Precio unidad"] ?? 0
+                ) || 0;
+
               supMap.set(name.toLowerCase(), {
                 name,
                 type,
                 stock: Number.isNaN(stockNum) ? 0 : Math.max(0, stockNum),
+                unitsBought,
+                qtyPerUnit,
+                unitPrice,
               });
             });
 
@@ -1688,7 +1911,14 @@ export default function NegocioElCheleApp() {
               const hit = supMap.get(sup.name.toLowerCase());
               if (hit) {
                 supMap.delete(sup.name.toLowerCase());
-                return { ...sup, type: hit.type || sup.type, stock: hit.stock };
+                return {
+                  ...sup,
+                  type: hit.type || sup.type,
+                  stock: hit.stock,
+                  unitsBought: hit.unitsBought,
+                  qtyPerUnit: hit.qtyPerUnit,
+                  unitPrice: hit.unitPrice,
+                };
               }
               return sup;
             });
@@ -1699,6 +1929,9 @@ export default function NegocioElCheleApp() {
                 name: addedSup.name,
                 type: addedSup.type,
                 stock: addedSup.stock,
+                unitsBought: addedSup.unitsBought,
+                qtyPerUnit: addedSup.qtyPerUnit,
+                unitPrice: addedSup.unitPrice,
               });
             });
 
@@ -1819,104 +2052,25 @@ export default function NegocioElCheleApp() {
     reader.readAsArrayBuffer(file);
   };
 
-  // --- EXPORTAR EXCEL ---
-  const exportToExcel = () => {
-    const wb = XLSX.utils.book_new();
-
-    XLSX.utils.book_append_sheet(
-      wb,
-      XLSX.utils.json_to_sheet(
-        products.map((p) => ({
-          Producto: p.name,
-          Categoria: p.category,
-          Precio: p.price,
-          Stock: p.stock,
-          Insumos_Vinculados: (p.recipe || [])
-            .map((r) => {
-              const sName =
-                supplies.find((s) => s.id === r.supplyId)?.name || r.supplyId;
-              return `${r.qty}x ${sName}`;
-            })
-            .join(", "),
-        }))
-      ),
-      "Menu"
-    );
-
-    XLSX.utils.book_append_sheet(
-      wb,
-      XLSX.utils.json_to_sheet(
-        supplies.map((s) => ({
-          Detalle: s.name,
-          Tipo: s.type,
-          "Total disponible": s.stock,
-        }))
-      ),
-      "Inventario"
-    );
-
-    const flatLogs = inventoryLogs.flatMap((log) =>
-      log.items.map((it) => ({
-        Fecha_Movimiento: log.date,
-        Registrado: log.recordedAt,
-        Vendedor: log.vendorName || "",
-        Aprobado_Por: log.approvedBy || "Propietario",
-        Insumo: it.name,
-        Categoria: it.type,
-        Stock_Anterior: it.previousStock,
-        Stock_Actual_Aprobado: it.newStock,
-        Diferencia: it.delta,
-        Nota: log.note || "",
-      }))
-    );
-    XLSX.utils.book_append_sheet(
-      wb,
-      XLSX.utils.json_to_sheet(flatLogs),
-      "Historial_Inventario"
-    );
-
-    XLSX.utils.book_append_sheet(
-      wb,
-      XLSX.utils.json_to_sheet(
-        sales.map((s, idx) => ({
-          ID_Transaccion: formatSaleTxId(s, sales.length - idx),
-          Fecha: s.date,
-          Productos: s.items.map((i) => `${i.qty}x ${i.name}`).join(", "),
-          Total: Number(s.total.toFixed(2)),
-          Metodo_Pago: s.paymentMethod,
-          Codigo_Transaccion: s.transactionCode || "",
-          Cambio: Number(s.change.toFixed(2)),
-          Observacion: s.observation || "",
-          Estado_Observacion:
-            s.observationStatus === "pending"
-              ? "Pendiente revisión"
-              : s.observationStatus === "approved"
-              ? "Aprobada"
-              : "",
-        }))
-      ),
-      "Ventas"
-    );
-
-    XLSX.utils.book_append_sheet(
-      wb,
-      XLSX.utils.json_to_sheet(
-        financial.otherDebts.map((d) => ({
-          Tipo: d.type || "Otro",
-          Concepto: d.concept,
-          Fecha: d.date,
-          Monto: Number((parseFloat(d.amount) || 0).toFixed(2)),
-          Estado: d.paid ? "Pagada" : "Pendiente",
-        }))
-      ),
-      "Pagos_Programados"
-    );
-
-    XLSX.writeFile(wb, "Minutas_el_Chele_Completo.xlsx");
-  };
-
-  // --- CÁLCULOS FINANCIEROS ---
+  // --- CÁLCULOS FINANCIEROS Y DE INVERSIÓN EN INSUMOS ---
   const totalSold = sales.reduce((acc, s) => acc + s.total, 0);
+
+  const totalSupplyPurchasesAmount = supplyPurchases.reduce(
+    (sum, rec) => sum + (parseFloat(rec.totalPrice) || 0),
+    0
+  );
+
+  const currentInventoryPurchaseValue = supplies.reduce((sum, sup) => {
+    const m = computeSupplyPurchaseMetrics(sup);
+    return sum + m.totalPrice;
+  }, 0);
+
+  const totalInvestedInSupplies =
+    totalSupplyPurchasesAmount > 0
+      ? totalSupplyPurchasesAmount
+      : currentInventoryPurchaseValue;
+
+  const grossProfitVsSupplies = totalSold - totalInvestedInSupplies;
 
   const totalCashSales = sales
     .filter((s) => s.paymentMethod === "Efectivo")
@@ -2006,6 +2160,167 @@ export default function NegocioElCheleApp() {
     Math.max(0, (netTowardGoal / (goalTarget || 1)) * 100)
   );
 
+  // --- EXPORTAR EXCEL CON INVERSIÓN, GANANCIAS Y TENDENCIA ---
+  const exportToExcel = () => {
+    const wb = XLSX.utils.book_new();
+
+    XLSX.utils.book_append_sheet(
+      wb,
+      XLSX.utils.json_to_sheet(
+        products.map((p) => ({
+          Producto: p.name,
+          Categoria: p.category,
+          Precio: p.price,
+          Stock: p.stock,
+          Insumos_Vinculados: (p.recipe || [])
+            .map((r) => {
+              const sName =
+                supplies.find((s) => s.id === r.supplyId)?.name || r.supplyId;
+              return `${r.qty}x ${sName}`;
+            })
+            .join(", "),
+        }))
+      ),
+      "Menu"
+    );
+
+    XLSX.utils.book_append_sheet(
+      wb,
+      XLSX.utils.json_to_sheet(
+        supplies.map((s) => {
+          const m = computeSupplyPurchaseMetrics(s);
+          return {
+            Detalle: s.name,
+            Tipo: s.type,
+            "Unidades compradas": m.unitsBought,
+            "Trae por unidad": m.qtyPerUnit,
+            "Precio por unidad ($)": Number(m.unitPrice.toFixed(2)),
+            "Precio total ($)": Number(m.totalPrice.toFixed(2)),
+            "Costo por pieza ($)": Number(m.costPerPiece.toFixed(4)),
+            "Total disponible": s.stock,
+          };
+        })
+      ),
+      "Inventario"
+    );
+
+    XLSX.utils.book_append_sheet(
+      wb,
+      XLSX.utils.json_to_sheet(
+        supplyPurchases.map((rec) => ({
+          Fecha: rec.date,
+          Registrado: rec.recordedAt,
+          Insumo: rec.supplyName,
+          Tipo: rec.supplyType,
+          "Unidades compradas": rec.unitsBought,
+          "Trae por unidad": rec.qtyPerUnit,
+          "Unidades/piezas": rec.totalPieces,
+          "Precio por unidad ($)": Number((rec.unitPrice || 0).toFixed(2)),
+          "Precio total ($)": Number((rec.totalPrice || 0).toFixed(2)),
+          "Costo por pieza ($)": Number((rec.costPerPiece || 0).toFixed(4)),
+          Tendencia: rec.priceTrend || "Primera compra",
+          "Variacion precio ($)": Number((rec.priceDiff || 0).toFixed(2)),
+          "Variacion (%)": Number((rec.pricePctChange || 0).toFixed(2)),
+        }))
+      ),
+      "Compras_Insumos"
+    );
+
+    XLSX.utils.book_append_sheet(
+      wb,
+      XLSX.utils.json_to_sheet([
+        {
+          Concepto: "Total Vendido (Ganancia Bruta / Ingresos)",
+          Monto_USD: Number(totalSold.toFixed(2)),
+        },
+        {
+          Concepto: "Total Invertido en Materiales e Insumos",
+          Monto_USD: Number(totalInvestedInSupplies.toFixed(2)),
+        },
+        {
+          Concepto: "Diferencia (Total Vendido - Invertido en Insumos)",
+          Monto_USD: Number(grossProfitVsSupplies.toFixed(2)),
+        },
+        {
+          Concepto: "Reinversiones / Gastos Operativos",
+          Monto_USD: Number(totalReinvestments.toFixed(2)),
+        },
+        {
+          Concepto: "Pagos Realizados (Salarios y Deudas Pagadas)",
+          Monto_USD: Number(totalPaymentsMade.toFixed(2)),
+        },
+        {
+          Concepto: "Deudas y Salarios Pendientes",
+          Monto_USD: Number(totalPendingDebtsAndSalaries.toFixed(2)),
+        },
+        {
+          Concepto: "Resultado Neto hacia Meta",
+          Monto_USD: Number(netTowardGoal.toFixed(2)),
+        },
+      ]),
+      "Resumen_Inversion_Ganancias"
+    );
+
+    const flatLogs = inventoryLogs.flatMap((log) =>
+      log.items.map((it) => ({
+        Fecha_Movimiento: log.date,
+        Registrado: log.recordedAt,
+        Vendedor: log.vendorName || "",
+        Aprobado_Por: log.approvedBy || "Propietario",
+        Insumo: it.name,
+        Categoria: it.type,
+        Stock_Anterior: it.previousStock,
+        Stock_Actual_Aprobado: it.newStock,
+        Diferencia: it.delta,
+        Nota: log.note || "",
+      }))
+    );
+    XLSX.utils.book_append_sheet(
+      wb,
+      XLSX.utils.json_to_sheet(flatLogs),
+      "Historial_Inventario"
+    );
+
+    XLSX.utils.book_append_sheet(
+      wb,
+      XLSX.utils.json_to_sheet(
+        sales.map((s, idx) => ({
+          ID_Transaccion: formatSaleTxId(s, sales.length - idx),
+          Fecha: s.date,
+          Productos: s.items.map((i) => `${i.qty}x ${i.name}`).join(", "),
+          Total: Number(s.total.toFixed(2)),
+          Metodo_Pago: s.paymentMethod,
+          Codigo_Transaccion: s.transactionCode || "",
+          Cambio: Number(s.change.toFixed(2)),
+          Observacion: s.observation || "",
+          Estado_Observacion:
+            s.observationStatus === "pending"
+              ? "Pendiente revisión"
+              : s.observationStatus === "approved"
+              ? "Aprobada"
+              : "",
+        }))
+      ),
+      "Ventas"
+    );
+
+    XLSX.utils.book_append_sheet(
+      wb,
+      XLSX.utils.json_to_sheet(
+        financial.otherDebts.map((d) => ({
+          Tipo: d.type || "Otro",
+          Concepto: d.concept,
+          Fecha: d.date,
+          Monto: Number((parseFloat(d.amount) || 0).toFixed(2)),
+          Estado: d.paid ? "Pagada" : "Pendiente",
+        }))
+      ),
+      "Pagos_Programados"
+    );
+
+    XLSX.writeFile(wb, "Minutas_el_Chele_Completo.xlsx");
+  };
+
   const filteredProducts = products.filter((p) => {
     const matchesSearch = p.name.toLowerCase().includes(search.toLowerCase());
     const matchesCat =
@@ -2029,6 +2344,186 @@ export default function NegocioElCheleApp() {
           <option key={tp} value={tp} />
         ))}
       </datalist>
+
+      {/* MODAL PARA EDITAR / REGISTRAR COMPRA DE INSUMO */}
+      {editingSupply && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+          <form
+            onSubmit={handleSaveEditedSupply}
+            className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-lg w-full p-6 space-y-4"
+          >
+            <div className="flex justify-between items-center border-b pb-3">
+              <div>
+                <h3 className="text-base font-bold text-slate-900">
+                  Editar / Registrar Compra de Insumo
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Stock actual: <strong>{editingSupply.stock}</strong>
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingSupply(null)}
+                className="p-1.5 rounded-lg hover:bg-slate-100"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-bold uppercase text-slate-500 mb-1">
+                  Nombre del insumo
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={editSupName}
+                  onChange={(e) => setEditSupName(e.target.value)}
+                  className="w-full p-2 border border-slate-300 rounded-xl text-sm font-semibold"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold uppercase text-slate-500 mb-1">
+                  Tipo
+                </label>
+                <select
+                  value={editSupType}
+                  onChange={(e) => setEditSupType(e.target.value)}
+                  className="w-full p-2 border border-slate-300 rounded-xl text-sm bg-white"
+                >
+                  <option value="Materia Prima">Materia Prima</option>
+                  <option value="Empaques">Empaques</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-bold uppercase text-slate-500 mb-1">
+                  Modo de actualización
+                </label>
+                <select
+                  value={editSupMode}
+                  onChange={(e) => setEditSupMode(e.target.value)}
+                  className="w-full p-2 border border-slate-300 rounded-xl text-sm bg-white font-semibold"
+                >
+                  <option value="add">Sumar compra al stock actual</option>
+                  <option value="set">Fijar stock total directo</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold uppercase text-slate-500 mb-1">
+                  Fecha de compra
+                </label>
+                <input
+                  type="date"
+                  value={editSupDate}
+                  onChange={(e) => setEditSupDate(e.target.value)}
+                  className="w-full p-2 border border-slate-300 rounded-xl text-sm"
+                />
+              </div>
+            </div>
+
+            {editSupMode === "add" ? (
+              <div className="grid grid-cols-3 gap-2.5">
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                    Unidades compradas
+                  </label>
+                  <input
+                    type="number"
+                    step="any"
+                    min="0"
+                    value={editSupUnitsBought}
+                    onChange={(e) => setEditSupUnitsBought(e.target.value)}
+                    className="w-full p-2 border border-slate-300 rounded-xl text-sm font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                    Trae cada unidad
+                  </label>
+                  <input
+                    type="number"
+                    step="any"
+                    min="0"
+                    value={editSupQtyPerUnit}
+                    onChange={(e) => setEditSupQtyPerUnit(e.target.value)}
+                    className="w-full p-2 border border-slate-300 rounded-xl text-sm font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                    Precio por unidad ($)
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value={editSupUnitPrice}
+                    onChange={(e) => setEditSupUnitPrice(e.target.value)}
+                    className="w-full p-2 border border-slate-300 rounded-xl text-sm font-bold"
+                  />
+                </div>
+              </div>
+            ) : (
+              <div>
+                <label className="block text-xs font-bold uppercase text-slate-500 mb-1">
+                  Stock total directo
+                </label>
+                <input
+                  type="number"
+                  step="any"
+                  min="0"
+                  value={editSupDirectStock}
+                  onChange={(e) => setEditSupDirectStock(e.target.value)}
+                  className="w-full p-2 border border-slate-300 rounded-xl text-sm font-bold"
+                />
+              </div>
+            )}
+
+            <div className="bg-slate-50 p-3 rounded-xl border border-slate-200 text-xs space-y-1">
+              <div className="flex justify-between">
+                <span className="text-slate-600">Piezas de esta compra:</span>
+                <span className="font-extrabold text-slate-900">
+                  {editAddedPieces}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-600">Precio total de compra:</span>
+                <span className="font-extrabold text-blue-800">
+                  ${editTotalPrice.toFixed(2)}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-600">Costo por pieza:</span>
+                <span className="font-bold text-slate-800">
+                  ${editCostPerPiece.toFixed(4)}
+                </span>
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setEditingSupply(null)}
+                className="px-4 py-2 rounded-xl border border-slate-300 text-sm font-medium hover:bg-slate-50"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                className="px-4 py-2 rounded-xl bg-blue-800 hover:bg-blue-900 text-white text-sm font-bold"
+              >
+                Guardar Insumo
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
 
       {/* MODAL PARA EDITAR PAGO PROGRAMADO / DEUDA */}
       {editingDebt && (
@@ -2802,8 +3297,11 @@ export default function NegocioElCheleApp() {
                 <tbody className="divide-y">
                   {supplies.map((sup) => {
                     const rawVal = invDraftInputs[sup.id] ?? "";
-                    const hasVal = rawVal !== "" && !Number.isNaN(parseFloat(rawVal));
-                    const actualNum = hasVal ? Math.max(0, parseFloat(rawVal)) : null;
+                    const hasVal =
+                      rawVal !== "" && !Number.isNaN(parseFloat(rawVal));
+                    const actualNum = hasVal
+                      ? Math.max(0, parseFloat(rawVal))
+                      : null;
                     const diffNum = hasVal ? actualNum - sup.stock : null;
 
                     return (
@@ -2812,7 +3310,9 @@ export default function NegocioElCheleApp() {
                           <p className="font-semibold text-slate-900">
                             {sup.name}
                           </p>
-                          <p className="text-[11px] text-slate-500">{sup.type}</p>
+                          <p className="text-[11px] text-slate-500">
+                            {sup.type}
+                          </p>
                         </td>
                         <td className="p-2.5 font-bold text-slate-700">
                           {sup.stock}
@@ -2923,7 +3423,8 @@ export default function NegocioElCheleApp() {
                   {reviewingInvUpdate.items.map((it) => {
                     const liveSup = supplies.find((s) => s.id === it.supplyId);
                     const baseStock = liveSup ? liveSup.stock : it.currentStock;
-                    const rawVal = reviewActualMap[it.supplyId] ?? String(it.actualStock);
+                    const rawVal =
+                      reviewActualMap[it.supplyId] ?? String(it.actualStock);
                     const parsedVal = parseFloat(rawVal);
                     const finalActual =
                       !Number.isNaN(parsedVal) && parsedVal >= 0
@@ -3339,9 +3840,9 @@ export default function NegocioElCheleApp() {
                   Inventario Diario y Control de Stock
                 </h2>
                 <p className="text-sm text-slate-500">
-                  El vendedor puede registrar actualizaciones sin contraseña; el
-                  propietario debe aprobarlas para que cuenten en el
-                  inventario actual.
+                  El vendedor actualiza sin contraseña y requiere aprobación
+                  del propietario; las compras de insumos se vinculan al
+                  inventario y al reporte Excel.
                 </p>
                 {importFeedback && (
                   <p className="text-xs font-bold text-blue-700 mt-1">
@@ -3799,104 +4300,338 @@ export default function NegocioElCheleApp() {
               </div>
             </div>
 
-            {/* Materiales e Insumos */}
+            {/* MATERIALES E INSUMOS: FORMULARIO A LA IZQUIERDA + TABLA A LA DERECHA */}
             <div className="bg-white p-5 rounded-2xl shadow-sm border border-slate-200 space-y-4">
-              <div className="flex flex-wrap justify-between items-center gap-2">
+              <div className="flex flex-wrap justify-between items-center gap-2 border-b pb-3">
                 <div>
-                  <h3 className="font-bold text-slate-800">
+                  <h3 className="font-bold text-slate-800 text-base">
                     Materiales e Insumos (Empaques y Materia Prima)
                   </h3>
                   <p className="text-xs text-slate-500">
-                    Crear, modificar o eliminar insumos requiere contraseña.
+                    Panel de compra/creación a la izquierda vinculado al stock e
+                    historial de precios para el Excel.
                   </p>
+                </div>
+                <div className="flex flex-wrap gap-2 text-xs">
+                  <span className="px-3 py-1.5 rounded-xl bg-slate-100 font-bold text-slate-800">
+                    Invertido en Insumos: ${totalInvestedInSupplies.toFixed(2)}
+                  </span>
+                  <span className="px-3 py-1.5 rounded-xl bg-emerald-50 font-bold text-emerald-800">
+                    Vendido: ${totalSold.toFixed(2)}
+                  </span>
                 </div>
               </div>
 
-              <form
-                onSubmit={handleAddSupply}
-                className="flex flex-wrap gap-3 items-end bg-slate-50 p-3.5 rounded-xl border border-slate-200"
-              >
-                <div className="flex-1 min-w-[180px]">
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">
-                    Nombre del insumo
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={newSupplyName}
-                    onChange={(e) => setNewSupplyName(e.target.value)}
-                    placeholder="Ej. Leche entera, Vasos 12oz..."
-                    className="w-full p-2 border rounded-lg bg-white text-sm"
-                  />
-                </div>
-                <div className="w-40">
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">
-                    Tipo
-                  </label>
-                  <select
-                    value={newSupplyType}
-                    onChange={(e) => setNewSupplyType(e.target.value)}
-                    className="w-full p-2 border rounded-lg bg-white text-sm"
-                  >
-                    <option value="Materia Prima">Materia Prima</option>
-                    <option value="Empaques">Empaques</option>
-                  </select>
-                </div>
-                <div className="w-32">
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">
-                    Stock inicial
-                  </label>
-                  <input
-                    type="number"
-                    step="any"
-                    min="0"
-                    value={newSupplyStock}
-                    onChange={(e) => setNewSupplyStock(e.target.value)}
-                    placeholder="0"
-                    className="w-full p-2 border rounded-lg bg-white text-sm"
-                  />
-                </div>
-                <button
-                  type="submit"
-                  className="bg-blue-700 hover:bg-blue-800 text-white px-4 py-2 rounded-lg text-sm font-semibold flex items-center gap-1"
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+                {/* COLUMNA IZQUIERDA: COMPRA / CREACIÓN DE INSUMO */}
+                <form
+                  onSubmit={handleAddSupply}
+                  className="lg:col-span-4 bg-slate-50 p-4 rounded-2xl border border-slate-200 space-y-3 lg:sticky lg:top-4"
                 >
-                  {!priceAndStockUnlocked && <Lock size={14} />}
-                  <Plus size={16} /> Crear Insumo
-                </button>
-              </form>
+                  <h4 className="text-sm font-bold text-slate-900">
+                    Registrar Insumo / Compra
+                  </h4>
 
-              <div className="overflow-x-auto max-h-96">
-                <table className="w-full text-left border-collapse text-sm">
-                  <thead className="bg-slate-50 border-b text-xs uppercase text-slate-500 sticky top-0">
-                    <tr>
-                      <th className="p-3">Detalle</th>
-                      <th className="p-3">Tipo</th>
-                      <th className="p-3">Total disponible</th>
-                      <th className="p-3 text-right">Eliminar</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y">
-                    {supplies.map((sup) => (
-                      <tr key={sup.id} className="hover:bg-slate-50">
-                        <td className="p-3 font-medium">{sup.name}</td>
-                        <td className="p-3 text-slate-600">{sup.type}</td>
-                        <td className="p-3 font-extrabold text-slate-900">
-                          {sup.stock}
-                        </td>
-                        <td className="p-3 text-right">
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteSupply(sup)}
-                            className="inline-flex items-center gap-1 text-red-600 hover:bg-red-50 px-2 py-1 rounded-lg text-xs font-bold"
-                          >
-                            {!priceAndStockUnlocked && <Lock size={12} />}
-                            <Trash2 size={15} />
-                          </button>
-                        </td>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">
+                      Nombre del insumo *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={newSupplyName}
+                      onChange={(e) => setNewSupplyName(e.target.value)}
+                      placeholder="Ej. Pajillas con emboltorio"
+                      className="w-full p-2 border rounded-lg bg-white text-sm"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-600 mb-1">
+                        Tipo
+                      </label>
+                      <select
+                        value={newSupplyType}
+                        onChange={(e) => setNewSupplyType(e.target.value)}
+                        className="w-full p-2 border rounded-lg bg-white text-sm"
+                      >
+                        <option value="Materia Prima">Materia Prima</option>
+                        <option value="Empaques">Empaques</option>
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-600 mb-1">
+                        Fecha
+                      </label>
+                      <input
+                        type="date"
+                        value={newSupplyDate}
+                        onChange={(e) => setNewSupplyDate(e.target.value)}
+                        className="w-full p-2 border rounded-lg bg-white text-sm"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2">
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                        Unidades compradas
+                      </label>
+                      <input
+                        type="number"
+                        step="any"
+                        min="0"
+                        value={newUnitsBought}
+                        onChange={(e) => setNewUnitsBought(e.target.value)}
+                        placeholder="2"
+                        className="w-full p-2 border rounded-lg bg-white text-sm font-bold"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                        Trae cada unidad
+                      </label>
+                      <input
+                        type="number"
+                        step="any"
+                        min="0"
+                        value={newQtyPerUnit}
+                        onChange={(e) => setNewQtyPerUnit(e.target.value)}
+                        placeholder="500"
+                        className="w-full p-2 border rounded-lg bg-white text-sm font-bold"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                        Precio x unidad ($)
+                      </label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        value={newUnitPrice}
+                        onChange={(e) => setNewUnitPrice(e.target.value)}
+                        placeholder="3.98"
+                        className="w-full p-2 border rounded-lg bg-white text-sm font-bold"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                      Stock inicial directo (opcional, si difiere del cálculo)
+                    </label>
+                    <input
+                      type="number"
+                      step="any"
+                      min="0"
+                      value={newSupplyStockOverride}
+                      onChange={(e) => setNewSupplyStockOverride(e.target.value)}
+                      placeholder={`Auto: ${newCalculatedPieces}`}
+                      className="w-full p-2 border rounded-lg bg-white text-sm"
+                    />
+                  </div>
+
+                  <div className="bg-white p-3 rounded-xl border border-slate-200 text-xs space-y-1">
+                    <div className="flex justify-between">
+                      <span className="text-slate-600">Total unidades:</span>
+                      <span className="font-extrabold text-slate-900">
+                        {newSupplyStockOverride !== "" &&
+                        !Number.isNaN(parseFloat(newSupplyStockOverride))
+                          ? Math.max(0, parseFloat(newSupplyStockOverride))
+                          : newCalculatedPieces}
+                      </span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-slate-600">Precio total:</span>
+                      <span className="font-extrabold text-blue-800">
+                        ${newCalculatedTotalPrice.toFixed(2)}
+                      </span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-slate-600">Costo por pieza:</span>
+                      <span className="font-bold text-slate-800">
+                        ${newCalculatedCostPerPiece.toFixed(4)}
+                      </span>
+                    </div>
+                  </div>
+
+                  <button
+                    type="submit"
+                    className="w-full bg-blue-700 hover:bg-blue-800 text-white px-4 py-2.5 rounded-xl text-sm font-bold flex items-center justify-center gap-1.5"
+                  >
+                    {!priceAndStockUnlocked && <Lock size={14} />}
+                    <Plus size={16} /> Guardar y Vincular al Inventario
+                  </button>
+                </form>
+
+                {/* COLUMNA DERECHA: LISTADO DE INSUMOS */}
+                <div className="lg:col-span-8 overflow-x-auto max-h-[540px] border border-slate-200 rounded-2xl">
+                  <table className="w-full text-left border-collapse text-xs sm:text-sm">
+                    <thead className="bg-slate-50 border-b text-[11px] uppercase text-slate-500 sticky top-0">
+                      <tr>
+                        <th className="p-2.5">Detalle</th>
+                        <th className="p-2.5">Compra (Uds × Trae)</th>
+                        <th className="p-2.5">Precio Ud.</th>
+                        <th className="p-2.5">Precio Total</th>
+                        <th className="p-2.5">Total disp.</th>
+                        <th className="p-2.5 text-right">Acciones</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody className="divide-y">
+                      {supplies.map((sup) => {
+                        const m = computeSupplyPurchaseMetrics(sup);
+                        return (
+                          <tr key={sup.id} className="hover:bg-slate-50">
+                            <td className="p-2.5">
+                              <p className="font-semibold text-slate-900">
+                                {sup.name}
+                              </p>
+                              <p className="text-[11px] text-slate-500">
+                                {sup.type}
+                                {m.costPerPiece > 0 &&
+                                  ` · $${m.costPerPiece.toFixed(4)}/ud`}
+                              </p>
+                            </td>
+                            <td className="p-2.5 text-slate-700 whitespace-nowrap">
+                              {m.unitsBought > 0 ? (
+                                <span className="font-semibold">
+                                  {m.unitsBought} × {m.qtyPerUnit}
+                                </span>
+                              ) : (
+                                <span className="text-slate-400">—</span>
+                              )}
+                            </td>
+                            <td className="p-2.5 font-semibold text-slate-800 whitespace-nowrap">
+                              {m.unitPrice > 0
+                                ? `$${m.unitPrice.toFixed(2)}`
+                                : "—"}
+                            </td>
+                            <td className="p-2.5 font-bold text-blue-800 whitespace-nowrap">
+                              {m.totalPrice > 0
+                                ? `$${m.totalPrice.toFixed(2)}`
+                                : "—"}
+                            </td>
+                            <td className="p-2.5 font-extrabold text-slate-900 whitespace-nowrap">
+                              {sup.stock}
+                            </td>
+                            <td className="p-2.5 text-right whitespace-nowrap">
+                              <div className="inline-flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => handleRequestEditSupply(sup)}
+                                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-slate-300 text-xs font-bold text-slate-700 hover:bg-slate-100"
+                                >
+                                  {!priceAndStockUnlocked && (
+                                    <Lock size={11} />
+                                  )}
+                                  <Pencil size={12} /> Editar/Compra
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteSupply(sup)}
+                                  className="inline-flex items-center gap-1 text-red-600 hover:bg-red-50 px-2 py-1 rounded-lg text-xs font-bold"
+                                >
+                                  {!priceAndStockUnlocked && (
+                                    <Lock size={11} />
+                                  )}
+                                  <Trash2 size={14} />
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              {/* HISTORIAL DE COMPRAS DE INSUMOS Y TENDENCIA DE PRECIOS */}
+              <div className="pt-4 border-t border-slate-200 space-y-3">
+                <div className="flex flex-wrap justify-between items-center gap-2">
+                  <div>
+                    <h4 className="font-bold text-slate-800 text-sm">
+                      Historial de Compras de Insumos y Tendencia de Precios
+                    </h4>
+                    <p className="text-xs text-slate-500">
+                      Compara cada compra con la anterior para ver si subió o
+                      bajó el precio y exportar lo invertido vs ganado.
+                    </p>
+                  </div>
+                </div>
+
+                {supplyPurchases.length === 0 ? (
+                  <p className="text-xs text-slate-400 py-2">
+                    Aún no hay compras de insumos registradas. Usa el panel
+                    izquierdo para registrar una compra.
+                  </p>
+                ) : (
+                  <div className="overflow-x-auto max-h-64 border border-slate-200 rounded-xl">
+                    <table className="w-full text-left border-collapse text-xs">
+                      <thead className="bg-slate-50 border-b uppercase text-slate-500 sticky top-0">
+                        <tr>
+                          <th className="p-2.5">Fecha</th>
+                          <th className="p-2.5">Insumo</th>
+                          <th className="p-2.5">Unidades × Trae</th>
+                          <th className="p-2.5">Precio Ud.</th>
+                          <th className="p-2.5">Total Compra</th>
+                          <th className="p-2.5">Tendencia</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y">
+                        {supplyPurchases.map((rec) => (
+                          <tr key={rec.id} className="hover:bg-slate-50">
+                            <td className="p-2.5 text-slate-600 whitespace-nowrap">
+                              {rec.date}
+                            </td>
+                            <td className="p-2.5 font-semibold text-slate-900">
+                              {rec.supplyName}
+                            </td>
+                            <td className="p-2.5 text-slate-700 whitespace-nowrap">
+                              {rec.unitsBought} × {rec.qtyPerUnit} (
+                              {rec.totalPieces} uds)
+                            </td>
+                            <td className="p-2.5 font-bold text-slate-800 whitespace-nowrap">
+                              ${Number(rec.unitPrice || 0).toFixed(2)}
+                            </td>
+                            <td className="p-2.5 font-extrabold text-blue-800 whitespace-nowrap">
+                              ${Number(rec.totalPrice || 0).toFixed(2)}
+                            </td>
+                            <td className="p-2.5 whitespace-nowrap">
+                              {rec.priceTrend === "Subió" ? (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-red-100 text-red-800 font-extrabold">
+                                  <TrendingUp size={12} /> Subió +$
+                                  {Math.abs(rec.priceDiff || 0).toFixed(2)} (
+                                  {(rec.pricePctChange || 0).toFixed(1)}%)
+                                </span>
+                              ) : rec.priceTrend === "Bajó" ? (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-extrabold">
+                                  <TrendingDown size={12} /> Bajó -$
+                                  {Math.abs(rec.priceDiff || 0).toFixed(2)} (
+                                  {Math.abs(rec.pricePctChange || 0).toFixed(1)}
+                                  %)
+                                </span>
+                              ) : rec.priceTrend === "Igual" ? (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 font-bold">
+                                  <MinusIcon size={12} /> Igual ($0.00)
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-blue-50 text-blue-800 font-semibold">
+                                  Primera compra
+                                </span>
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
               </div>
             </div>
 
