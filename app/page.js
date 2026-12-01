@@ -310,6 +310,12 @@ export default function App() {
     new Date().toISOString().slice(0, 10)
   );
 
+  // Modal Editar Insumo en Inventario (sincroniza stock compartido con todos los sabores/productos)
+  const [editingSupply, setEditingSupply] = useState(null);
+  const [editSupplyName, setEditSupplyName] = useState("");
+  const [editSupplyType, setEditSupplyType] = useState("Minutas");
+  const [editSupplyStock, setEditSupplyStock] = useState("0");
+
   // Modal Producto Nuevo o Edición en Inventario
   const [newProdName, setNewProdName] = useState("");
   const [newProdCategory, setNewProdCategory] = useState("Minutas");
@@ -692,6 +698,60 @@ export default function App() {
         showNotice(`Insumo "${supObj.name}" eliminado.`, "success");
       },
     });
+  };
+
+  // --- EDITAR MATERIAL O INSUMO EN INVENTARIO (ACTUALIZA TODO EL SISTEMA) ---
+  const openEditSupplyModal = (supObj) => {
+    setEditingSupply(supObj);
+    setEditSupplyName(supObj.name);
+    setEditSupplyType(supObj.type || "General");
+    setEditSupplyStock(String(supObj.stock ?? 0));
+  };
+
+  const handleSaveEditedSupply = (e) => {
+    e.preventDefault();
+    if (!editingSupply) return;
+
+    const cleanName = editSupplyName.trim();
+    const parsedStock = Math.max(0, parseFloat(editSupplyStock) || 0);
+
+    if (!cleanName) {
+      showNotice("Ingresa un nombre válido para el insumo.", "error");
+      return;
+    }
+
+    const updatedSupplies = supplies.map((s) =>
+      s.id === editingSupply.id
+        ? {
+            ...s,
+            name: cleanName,
+            type: editSupplyType,
+            stock: parsedStock,
+          }
+        : s
+    );
+
+    // Sincronizar inmediatamente todos los sabores/productos que comparten este insumo
+    const updatedProducts = syncProductsWithSharedSupplies(
+      products,
+      updatedSupplies
+    );
+
+    // Actualizar también el nombre en el historial de compras de insumos si cambió
+    const updatedPurchases = supplyPurchases.map((rec) =>
+      rec.supplyId === editingSupply.id
+        ? { ...rec, supplyName: cleanName, supplyType: editSupplyType }
+        : rec
+    );
+
+    setSupplies(updatedSupplies);
+    setProducts(updatedProducts);
+    setSupplyPurchases(updatedPurchases);
+    setEditingSupply(null);
+    showNotice(
+      `Insumo "${cleanName}" actualizado a ${parsedStock} uds y sincronizado en todo el menú.`,
+      "success"
+    );
   };
 
   // --- REGISTRAR COMPRA / INSUMO (PROTEGIDO CON CONTRASEÑA SIEMPRE) ---
@@ -2539,11 +2599,19 @@ export default function App() {
                           </span>
                         </td>
                         {isOwnerUnlocked && (
-                          <td className="py-3 px-4 text-right">
+                          <td className="py-3 px-4 text-right whitespace-nowrap">
+                            <button
+                              type="button"
+                              onClick={() => openEditSupplyModal(sup)}
+                              className="p-1.5 rounded-lg text-slate-600 hover:bg-slate-200"
+                              title="Editar insumo y stock compartido"
+                            >
+                              <Pencil size={14} />
+                            </button>
                             <button
                               type="button"
                               onClick={() => executeDeleteSupply(sup)}
-                              className="p-1.5 rounded-lg text-red-600 hover:bg-red-50"
+                              className="p-1.5 rounded-lg text-red-600 hover:bg-red-50 ml-1"
                               title="Eliminar insumo"
                             >
                               <Trash2 size={14} />
@@ -3806,6 +3874,93 @@ export default function App() {
                   className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold"
                 >
                   Guardar Compra
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL PARA EDITAR MATERIAL O INSUMO EN INVENTARIO */}
+      {editingSupply && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-md w-full p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <h3 className="font-extrabold text-base text-slate-900">
+                Editar Material o Insumo
+              </h3>
+              <button
+                type="button"
+                onClick={() => setEditingSupply(null)}
+                className="text-slate-400 hover:text-slate-700"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveEditedSupply} className="space-y-3 text-xs">
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">
+                  Concepto / Nombre del Insumo
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={editSupplyName}
+                  onChange={(e) => setEditSupplyName(e.target.value)}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">
+                    Categoría
+                  </label>
+                  <select
+                    value={editSupplyType}
+                    onChange={(e) => setEditSupplyType(e.target.value)}
+                    className="w-full px-2.5 py-2 border border-slate-300 rounded-xl bg-white"
+                  >
+                    <option value="Minutas">Minutas</option>
+                    <option value="Licuados">Licuados</option>
+                    <option value="General">General</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">
+                    Total Disponible (uds)
+                  </label>
+                  <input
+                    type="number"
+                    step="1"
+                    min="0"
+                    required
+                    value={editSupplyStock}
+                    onChange={(e) => setEditSupplyStock(e.target.value)}
+                    className="w-full px-3 py-2 font-extrabold border border-slate-300 rounded-xl"
+                  />
+                </div>
+              </div>
+
+              <p className="text-[11px] text-slate-500 bg-slate-50 p-2.5 rounded-xl border border-slate-200">
+                Al guardar, esta existencia física se actualizará automáticamente en todos los sabores y productos vinculados (stock compartido).
+              </p>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingSupply(null)}
+                  className="px-4 py-2 rounded-xl border border-slate-300 font-semibold"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold"
+                >
+                  Guardar Cambios
                 </button>
               </div>
             </form>
