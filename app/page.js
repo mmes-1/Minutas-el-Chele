@@ -294,6 +294,13 @@ export default function App() {
     new Date().toISOString().slice(0, 10)
   );
 
+  // Estados para editar un registro del Historial de Compras de Insumos
+  const [editingPurchase, setEditingPurchase] = useState(null);
+  const [editPurUnitsBought, setEditPurUnitsBought] = useState("1");
+  const [editPurQtyPerUnit, setEditPurQtyPerUnit] = useState("50");
+  const [editPurUnitPrice, setEditPurUnitPrice] = useState("0");
+  const [editPurDate, setEditPurDate] = useState("");
+
   // Modal Editar Insumo en Inventario (sincroniza stock compartido con todos los sabores/productos)
   const [editingSupply, setEditingSupply] = useState(null);
   const [editSupplyName, setEditSupplyName] = useState("");
@@ -880,6 +887,152 @@ export default function App() {
       `Compra de "${targetSupplyName}" registrada (+${totalPiecesAdded} uds disponibles).`,
       "success"
     );
+  };
+
+  // --- EDITAR Y ELIMINAR REGISTROS DEL HISTORIAL DE COMPRAS DE INSUMOS ---
+  const recalculatePurchaseTrends = (purchaseList) => {
+    // Recalcular tendencias de precios en orden cronológico (del más antiguo al más reciente)
+    const chronological = [...purchaseList].reverse();
+    const lastCostBySupply = {};
+    const recalculatedChronological = chronological.map((rec) => {
+      const key = rec.supplyId || rec.supplyName.toLowerCase();
+      const prevCost = lastCostBySupply[key];
+      let priceTrend = "Primera compra";
+      let priceDiff = 0;
+      let pricePctChange = 0;
+
+      if (prevCost !== undefined && prevCost > 0) {
+        priceDiff = rec.costPerPiece - prevCost;
+        pricePctChange = (priceDiff / prevCost) * 100;
+        if (Math.abs(priceDiff) < 0.0001) {
+          priceTrend = "Sin cambio";
+        } else if (priceDiff > 0) {
+          priceTrend = "Subió";
+        } else {
+          priceTrend = "Bajó";
+        }
+      }
+      lastCostBySupply[key] = rec.costPerPiece;
+
+      return {
+        ...rec,
+        priceTrend,
+        priceDiff,
+        pricePctChange,
+      };
+    });
+
+    return recalculatedChronological.reverse();
+  };
+
+  const openEditPurchaseModal = (rec) => {
+    setEditingPurchase(rec);
+    setEditPurUnitsBought(String(rec.unitsBought || 1));
+    setEditPurQtyPerUnit(String(rec.qtyPerUnit || 1));
+    setEditPurUnitPrice(String(rec.unitPrice || 0));
+    setEditPurDate(rec.date || new Date().toISOString().slice(0, 10));
+  };
+
+  const handleSaveEditedPurchase = (e) => {
+    e.preventDefault();
+    if (!editingPurchase) return;
+
+    const newUnitsBought = Math.max(0, parseFloat(editPurUnitsBought) || 0);
+    const newQtyPerUnit = Math.max(1, parseFloat(editPurQtyPerUnit) || 1);
+    const newUnitPrice = Math.max(0, parseFloat(editPurUnitPrice) || 0);
+
+    if (newUnitsBought <= 0) {
+      showNotice("La cantidad de paquetes/unidades debe ser mayor a 0.", "error");
+      return;
+    }
+
+    const oldTotalPieces = parseFloat(editingPurchase.totalPieces) || 0;
+    const oldUnitsBought = parseFloat(editingPurchase.unitsBought) || 0;
+    const oldTotalPrice = parseFloat(editingPurchase.totalPrice) || 0;
+
+    const newTotalPieces = newUnitsBought * newQtyPerUnit;
+    const newTotalPrice = newUnitsBought * newUnitPrice;
+    const newCostPerPiece = newTotalPieces > 0 ? newTotalPrice / newTotalPieces : 0;
+
+    const deltaPieces = newTotalPieces - oldTotalPieces;
+    const deltaUnits = newUnitsBought - oldUnitsBought;
+    const deltaPrice = newTotalPrice - oldTotalPrice;
+
+    // Ajustar el inventario físico y costos acumulados del insumo vinculado
+    const updatedSupplies = supplies.map((s) => {
+      if (s.id !== editingPurchase.supplyId) return s;
+      return {
+        ...s,
+        stock: Math.max(0, (parseFloat(s.stock) || 0) + deltaPieces),
+        unitsBought: Math.max(0, (parseFloat(s.unitsBought) || 0) + deltaUnits),
+        qtyPerUnit: newQtyPerUnit,
+        unitPrice: newUnitPrice,
+        totalPrice: Math.max(0, (parseFloat(s.totalPrice) || 0) + deltaPrice),
+      };
+    });
+
+    const rawUpdatedPurchases = supplyPurchases.map((rec) =>
+      rec.id === editingPurchase.id
+        ? {
+            ...rec,
+            date: editPurDate,
+            unitsBought: newUnitsBought,
+            qtyPerUnit: newQtyPerUnit,
+            totalPieces: newTotalPieces,
+            unitPrice: newUnitPrice,
+            totalPrice: newTotalPrice,
+            costPerPiece: newCostPerPiece,
+          }
+        : rec
+    );
+
+    const recalculatedPurchases = recalculatePurchaseTrends(rawUpdatedPurchases);
+
+    setSupplies(updatedSupplies);
+    setProducts(syncProductsWithSharedSupplies(products, updatedSupplies));
+    setSupplyPurchases(recalculatedPurchases);
+    setEditingPurchase(null);
+    showNotice(
+      `Compra de "${editingPurchase.supplyName}" corregida y stock ajustado.`,
+      "success"
+    );
+  };
+
+  const handleDeletePurchaseRecord = (rec) => {
+    setConfirmDialog({
+      title: "Eliminar Registro de Compra",
+      message: `¿Eliminar la compra de "${rec.supplyName}" (+${rec.totalPieces} piezas por $${Number(rec.totalPrice).toFixed(2)}) del ${rec.date}? También se descontarán esas ${rec.totalPieces} piezas del inventario actual.`,
+      onConfirm: () => {
+        const piecesToRevert = parseFloat(rec.totalPieces) || 0;
+        const unitsToRevert = parseFloat(rec.unitsBought) || 0;
+        const priceToRevert = parseFloat(rec.totalPrice) || 0;
+
+        const updatedSupplies = supplies.map((s) => {
+          if (s.id !== rec.supplyId) return s;
+          return {
+            ...s,
+            stock: Math.max(0, (parseFloat(s.stock) || 0) - piecesToRevert),
+            unitsBought: Math.max(0, (parseFloat(s.unitsBought) || 0) - unitsToRevert),
+            totalPrice: Math.max(0, (parseFloat(s.totalPrice) || 0) - priceToRevert),
+          };
+        });
+
+        const remainingPurchases = supplyPurchases.filter((p) => p.id !== rec.id);
+        const recalculatedPurchases = recalculatePurchaseTrends(remainingPurchases);
+
+        setSupplies(updatedSupplies);
+        setProducts(syncProductsWithSharedSupplies(products, updatedSupplies));
+        setSupplyPurchases(recalculatedPurchases);
+        if (editingPurchase?.id === rec.id) {
+          setEditingPurchase(null);
+        }
+        setConfirmDialog(null);
+        showNotice(
+          `Compra de "${rec.supplyName}" eliminada y stock ajustado (-${piecesToRevert} uds).`,
+          "success"
+        );
+      },
+    });
   };
 
   // --- ACTUALIZACIÓN DE INVENTARIO POR VENDEDOR + APROBACIÓN DEL DUEÑO ---
@@ -3367,36 +3520,56 @@ export default function App() {
                     {supplyPurchases.map((rec) => (
                       <div
                         key={rec.id}
-                        className="py-2 flex flex-wrap items-center justify-between gap-2"
+                        className="py-2.5 flex flex-wrap items-center justify-between gap-2"
                       >
                         <div>
                           <span className="font-bold text-slate-900">
                             {rec.supplyName}
                           </span>{" "}
                           <span className="text-slate-500">
-                            ({rec.date} · +{rec.totalPieces} piezas por $
-                            {rec.totalPrice.toFixed(2)})
+                            ({rec.date} · {rec.unitsBought} paq × {rec.qtyPerUnit} = +{rec.totalPieces} piezas por $
+                            {Number(rec.totalPrice).toFixed(2)})
                           </span>
                         </div>
-                        <span
-                          className={`px-2 py-0.5 rounded-full text-[11px] font-bold flex items-center gap-1 ${
-                            rec.priceTrend === "Subió"
-                              ? "bg-red-100 text-red-700"
-                              : rec.priceTrend === "Bajó"
-                              ? "bg-emerald-100 text-emerald-700"
-                              : "bg-slate-200 text-slate-700"
-                          }`}
-                        >
-                          {rec.priceTrend === "Subió" && (
-                            <TrendingUp size={12} />
-                          )}
-                          {rec.priceTrend === "Bajó" && (
-                            <TrendingDown size={12} />
-                          )}
-                          {rec.priceTrend}
-                          {rec.pricePctChange !== 0 &&
-                            ` (${rec.pricePctChange > 0 ? "+" : ""}${rec.pricePctChange.toFixed(1)}%)`}
-                        </span>
+
+                        <div className="flex items-center gap-2">
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[11px] font-bold flex items-center gap-1 ${
+                              rec.priceTrend === "Subió"
+                                ? "bg-red-100 text-red-700"
+                                : rec.priceTrend === "Bajó"
+                                ? "bg-emerald-100 text-emerald-700"
+                                : "bg-slate-200 text-slate-700"
+                            }`}
+                          >
+                            {rec.priceTrend === "Subió" && (
+                              <TrendingUp size={12} />
+                            )}
+                            {rec.priceTrend === "Bajó" && (
+                              <TrendingDown size={12} />
+                            )}
+                            {rec.priceTrend}
+                            {rec.pricePctChange !== 0 &&
+                              ` (${rec.pricePctChange > 0 ? "+" : ""}${rec.pricePctChange.toFixed(1)}%)`}
+                          </span>
+
+                          <button
+                            type="button"
+                            onClick={() => openEditPurchaseModal(rec)}
+                            className="p-1.5 rounded-lg text-slate-600 hover:bg-slate-200"
+                            title="Editar compra registrada"
+                          >
+                            <Pencil size={13} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeletePurchaseRecord(rec)}
+                            className="p-1.5 rounded-lg text-red-600 hover:bg-red-100"
+                            title="Eliminar compra registrada"
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        </div>
                       </div>
                     ))}
                   </div>
@@ -3844,14 +4017,14 @@ export default function App() {
                 <div className="grid grid-cols-3 gap-2">
                   <div className="col-span-2">
                     <label className="block font-bold text-slate-700 mb-1">
-                      Nombre del Insumo
+                      Nombre del Nuevo Insumo
                     </label>
                     <input
                       type="text"
                       required
                       value={newSupplyName}
                       onChange={(e) => setNewSupplyName(e.target.value)}
-                      placeholder="Ej. Vasos 12 oz"
+                      placeholder="Ej. Cucharas biodegradables"
                       className="w-full px-3 py-2 border border-slate-300 rounded-xl"
                     />
                   </div>
@@ -3929,13 +4102,19 @@ export default function App() {
                 />
               </div>
 
-              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex justify-between text-xs">
+              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex flex-wrap justify-between gap-2 text-xs">
                 <span>
-                  Total piezas a sumar:{" "}
-                  <strong>{previewTotalPieces} uds</strong>
+                  Piezas a sumar:{" "}
+                  <strong className="text-emerald-700">
+                    +{previewTotalPieces} uds
+                  </strong>
                 </span>
                 <span>
-                  Inversión total:{" "}
+                  Costo/pieza:{" "}
+                  <strong>${previewCostPerPiece.toFixed(4)}</strong>
+                </span>
+                <span>
+                  Total compra:{" "}
                   <strong className="text-amber-800">
                     ${previewTotalCost.toFixed(2)}
                   </strong>
@@ -3952,9 +4131,134 @@ export default function App() {
                 </button>
                 <button
                   type="submit"
+                  className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold"
+                >
+                  Registrar Compra
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL PARA EDITAR COMPRA REGISTRADA EN EL HISTORIAL DE INSUMOS */}
+      {editingPurchase && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-md w-full p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div>
+                <h3 className="font-extrabold text-base text-slate-900">
+                  Corregir Compra de Insumo
+                </h3>
+                <p className="text-xs text-slate-500">
+                  {editingPurchase.supplyName}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingPurchase(null)}
+                className="text-slate-400 hover:text-slate-700"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveEditedPurchase} className="space-y-3 text-xs">
+              <div className="grid grid-cols-3 gap-2">
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">
+                    Paquetes / Unid.
+                  </label>
+                  <input
+                    type="number"
+                    step="1"
+                    min="1"
+                    required
+                    value={editPurUnitsBought}
+                    onChange={(e) => setEditPurUnitsBought(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">
+                    Trae por paq.
+                  </label>
+                  <input
+                    type="number"
+                    step="1"
+                    min="1"
+                    required
+                    value={editPurQtyPerUnit}
+                    onChange={(e) => setEditPurQtyPerUnit(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">
+                    Precio / paq ($)
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    required
+                    value={editPurUnitPrice}
+                    onChange={(e) => setEditPurUnitPrice(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">
+                  Fecha de Compra
+                </label>
+                <input
+                  type="date"
+                  value={editPurDate}
+                  onChange={(e) => setEditPurDate(e.target.value)}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+                />
+              </div>
+
+              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex justify-between text-xs">
+                <span>
+                  Nuevo total piezas:{" "}
+                  <strong>
+                    {(Math.max(0, parseFloat(editPurUnitsBought) || 0) *
+                      Math.max(1, parseFloat(editPurQtyPerUnit) || 1))}{" "}
+                    uds
+                  </strong>
+                </span>
+                <span>
+                  Nuevo total:{" "}
+                  <strong className="text-amber-800">
+                    $
+                    {(
+                      Math.max(0, parseFloat(editPurUnitsBought) || 0) *
+                      Math.max(0, parseFloat(editPurUnitPrice) || 0)
+                    ).toFixed(2)}
+                  </strong>
+                </span>
+              </div>
+
+              <p className="text-[11px] text-slate-500">
+                Al guardar, la diferencia de unidades y costo se ajustará automáticamente en el inventario físico, productos vinculados y tendencia de precios.
+              </p>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingPurchase(null)}
+                  className="px-4 py-2 rounded-xl border border-slate-300 font-semibold"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
                   className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold"
                 >
-                  Guardar Compra
+                  Guardar Corrección
                 </button>
               </div>
             </form>
