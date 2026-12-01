@@ -200,25 +200,9 @@ const INITIAL_PRODUCTS = [
 
 const INITIAL_FINANCIAL = {
   goalAmount: 1500,
-  reinvestments: [
-    {
-      id: "reinv-1",
-      concept: "Compra de hielo purificado y frutas frescas",
-      date: "2026-03-01",
-      amount: 35.0,
-    },
-  ],
+  reinvestments: [],
   employees: [],
-  otherDebts: [
-    {
-      id: "debt-1",
-      type: "Servicios",
-      concept: "Energía eléctrica del local",
-      date: "2026-03-15",
-      amount: 45.0,
-      paid: false,
-    },
-  ],
+  otherDebts: [],
 };
 
 function computeSupplyPurchaseMetrics(sup) {
@@ -363,6 +347,10 @@ export default function App() {
     new Date().toISOString().slice(0, 10)
   );
   const [reinvAmount, setReinvAmount] = useState("");
+  const [editingReinvId, setEditingReinvId] = useState(null);
+  const [editReinvConcept, setEditReinvConcept] = useState("");
+  const [editReinvDate, setEditReinvDate] = useState("");
+  const [editReinvAmount, setEditReinvAmount] = useState("");
 
   const [empName, setEmpName] = useState("");
   const [empSalary, setEmpSalary] = useState("");
@@ -1456,6 +1444,53 @@ export default function App() {
     setReinvConcept("");
     setReinvAmount("");
     showNotice("Reinversión / gasto registrado.", "success");
+  };
+
+  const handleStartEditReinvestment = (reinvObj) => {
+    setEditingReinvId(reinvObj.id);
+    setEditReinvConcept(reinvObj.concept);
+    setEditReinvDate(reinvObj.date);
+    setEditReinvAmount(String(reinvObj.amount));
+  };
+
+  const handleSaveEditedReinvestment = (e) => {
+    e.preventDefault();
+    if (!editingReinvId) return;
+    const concept = editReinvConcept.trim();
+    const amount = parseFloat(editReinvAmount);
+    if (!concept || Number.isNaN(amount) || amount <= 0) {
+      showNotice("Ingresa un concepto válido y un monto mayor a $0.00.", "error");
+      return;
+    }
+
+    setFinancial((prev) => ({
+      ...prev,
+      reinvestments: prev.reinvestments.map((r) =>
+        r.id === editingReinvId
+          ? { ...r, concept, date: editReinvDate, amount }
+          : r
+      ),
+    }));
+    setEditingReinvId(null);
+    showNotice("Reinversión / gasto actualizado.", "success");
+  };
+
+  const handleDeleteReinvestment = (reinvObj) => {
+    setConfirmDialog({
+      title: "Eliminar Reinversión / Gasto",
+      message: `¿Eliminar "${reinvObj.concept}" por $${Number(reinvObj.amount).toFixed(2)}?`,
+      onConfirm: () => {
+        setFinancial((prev) => ({
+          ...prev,
+          reinvestments: prev.reinvestments.filter((r) => r.id !== reinvObj.id),
+        }));
+        if (editingReinvId === reinvObj.id) {
+          setEditingReinvId(null);
+        }
+        setConfirmDialog(null);
+        showNotice("Reinversión / gasto eliminado.", "success");
+      },
+    });
   };
 
   const handleAddEmployee = (e) => {
@@ -3369,98 +3404,148 @@ export default function App() {
               )}
             </div>
 
-            {/* META, REINVERSIONES, SALARIOS DE EMPLEADOS Y OTROS PAGOS */}
+            {/* GRID INFERIOR: REINVERSIÓN + SALARIOS Y COMPROMISOS */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-              {/* Meta y Reinversiones */}
-              <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-4">
-                <form
-                  onSubmit={handleUpdateGoal}
-                  className="flex items-end gap-2 pb-3 border-b border-slate-100"
-                >
-                  <div className="flex-1">
-                    <label className="text-xs font-bold text-slate-700 flex items-center gap-1 mb-1">
-                      <Target size={14} className="text-emerald-600" />
-                      <span>Meta General del Negocio ($)</span>
-                    </label>
-                    <input
-                      type="number"
-                      step="1"
-                      min="1"
-                      value={goalInput}
-                      onChange={(e) => setGoalInput(e.target.value)}
-                      className="w-full px-3 py-1.5 text-xs border border-slate-300 rounded-xl"
-                    />
-                  </div>
-                  <button
-                    type="submit"
-                    className="px-4 py-1.5 rounded-xl bg-slate-900 text-white text-xs font-bold"
-                  >
-                    Actualizar Meta
-                  </button>
-                </form>
-
-                <div>
-                  <h3 className="font-extrabold text-sm text-slate-900 mb-2">
+              {/* Reinversiones y Gastos Operativos (Editable y Eliminable) */}
+              <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3">
+                <div className="flex items-center justify-between">
+                  <h3 className="font-extrabold text-sm text-slate-900">
                     Reinversiones y Gastos Operativos
                   </h3>
-                  <form
-                    onSubmit={handleAddReinvestment}
-                    className="grid grid-cols-1 sm:grid-cols-12 gap-2 mb-3"
-                  >
-                    <input
-                      type="text"
-                      required
-                      value={reinvConcept}
-                      onChange={(e) => setReinvConcept(e.target.value)}
-                      placeholder="Concepto (ej. hielo, fruta)..."
-                      className="sm:col-span-6 px-3 py-1.5 text-xs border border-slate-300 rounded-xl"
-                    />
-                    <input
-                      type="date"
-                      value={reinvDate}
-                      onChange={(e) => setReinvDate(e.target.value)}
-                      className="sm:col-span-3 px-2 py-1.5 text-xs border border-slate-300 rounded-xl"
-                    />
-                    <div className="sm:col-span-3 flex gap-1">
-                      <input
-                        type="number"
-                        step="0.01"
-                        min="0.01"
-                        required
-                        value={reinvAmount}
-                        onChange={(e) => setReinvAmount(e.target.value)}
-                        placeholder="$0.00"
-                        className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-xl"
-                      />
-                      <button
-                        type="submit"
-                        className="px-3 py-1.5 rounded-xl bg-amber-500 text-slate-950 font-black text-xs"
-                      >
-                        +
-                      </button>
-                    </div>
-                  </form>
+                  <span className="text-xs font-extrabold text-amber-700">
+                    Total: ${totalReinvestments.toFixed(2)}
+                  </span>
+                </div>
 
-                  <div className="divide-y divide-slate-100 text-xs max-h-48 overflow-y-auto">
-                    {financial.reinvestments.map((r) => (
-                      <div
-                        key={r.id}
-                        className="py-2 flex items-center justify-between"
-                      >
-                        <div>
-                          <p className="font-bold text-slate-800">
-                            {r.concept}
-                          </p>
-                          <span className="text-[11px] text-slate-500">
-                            {r.date}
-                          </span>
-                        </div>
-                        <span className="font-extrabold text-red-600">
-                          -${Number(r.amount).toFixed(2)}
-                        </span>
-                      </div>
-                    ))}
+                <form
+                  onSubmit={handleAddReinvestment}
+                  className="grid grid-cols-1 sm:grid-cols-12 gap-2"
+                >
+                  <input
+                    type="text"
+                    required
+                    value={reinvConcept}
+                    onChange={(e) => setReinvConcept(e.target.value)}
+                    placeholder="Concepto..."
+                    className="sm:col-span-5 px-3 py-1.5 text-xs border border-slate-300 rounded-xl"
+                  />
+                  <input
+                    type="date"
+                    value={reinvDate}
+                    onChange={(e) => setReinvDate(e.target.value)}
+                    className="sm:col-span-4 px-2 py-1.5 text-xs border border-slate-300 rounded-xl"
+                  />
+                  <div className="sm:col-span-3 flex gap-1">
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0.01"
+                      required
+                      value={reinvAmount}
+                      onChange={(e) => setReinvAmount(e.target.value)}
+                      placeholder="$0.00"
+                      className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-xl"
+                    />
+                    <button
+                      type="submit"
+                      className="px-3 py-1.5 rounded-xl bg-slate-900 text-white font-bold text-xs"
+                    >
+                      +
+                    </button>
                   </div>
+                </form>
+
+                <div className="divide-y divide-slate-100 text-xs max-h-56 overflow-y-auto">
+                  {financial.reinvestments.length === 0 ? (
+                    <p className="text-xs text-slate-500 py-3">
+                      Aún no hay reinversiones ni gastos operativos registrados.
+                    </p>
+                  ) : (
+                    financial.reinvestments.map((r) =>
+                      editingReinvId === r.id ? (
+                        <form
+                          key={r.id}
+                          onSubmit={handleSaveEditedReinvestment}
+                          className="py-2.5 space-y-2 bg-slate-50 px-2 rounded-xl my-1"
+                        >
+                          <div className="grid grid-cols-1 sm:grid-cols-12 gap-1.5">
+                            <input
+                              type="text"
+                              required
+                              value={editReinvConcept}
+                              onChange={(e) => setEditReinvConcept(e.target.value)}
+                              className="sm:col-span-6 px-2.5 py-1 text-xs border border-slate-300 rounded-lg bg-white"
+                            />
+                            <input
+                              type="date"
+                              value={editReinvDate}
+                              onChange={(e) => setEditReinvDate(e.target.value)}
+                              className="sm:col-span-3 px-2 py-1 text-xs border border-slate-300 rounded-lg bg-white"
+                            />
+                            <input
+                              type="number"
+                              step="0.01"
+                              min="0.01"
+                              required
+                              value={editReinvAmount}
+                              onChange={(e) => setEditReinvAmount(e.target.value)}
+                              className="sm:col-span-3 px-2 py-1 text-xs border border-slate-300 rounded-lg bg-white"
+                            />
+                          </div>
+                          <div className="flex justify-end gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setEditingReinvId(null)}
+                              className="px-2.5 py-1 rounded-lg border border-slate-300 bg-white text-[11px] font-semibold"
+                            >
+                              Cancelar
+                            </button>
+                            <button
+                              type="submit"
+                              className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-bold"
+                            >
+                              Guardar
+                            </button>
+                          </div>
+                        </form>
+                      ) : (
+                        <div
+                          key={r.id}
+                          className="py-2 flex items-center justify-between gap-2"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <p className="font-bold text-slate-800 truncate">
+                              {r.concept}
+                            </p>
+                            <span className="text-[11px] text-slate-500">
+                              {r.date}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <span className="font-extrabold text-red-600">
+                              -${Number(r.amount).toFixed(2)}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => handleStartEditReinvestment(r)}
+                              className="p-1 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-800"
+                              title="Editar reinversión o gasto"
+                            >
+                              <Pencil size={13} />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteReinvestment(r)}
+                              className="p-1 rounded-lg text-red-500 hover:bg-red-50 hover:text-red-700"
+                              title="Eliminar reinversión o gasto"
+                            >
+                              <Trash2 size={13} />
+                            </button>
+                          </div>
+                        </div>
+                      )
+                    )
+                  )}
                 </div>
               </div>
 
