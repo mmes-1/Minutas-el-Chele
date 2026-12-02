@@ -39,8 +39,12 @@ import {
 const XLSX_CDN_URL =
   "https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js";
 
-const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL || "";
-const SUPABASE_ANON_KEY = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "";
+const SUPABASE_URL =
+  process.env.NEXT_PUBLIC_SUPABASE_URL ||
+  "https://akdeabykrsijxnmcrxmt.supabase.co";
+const SUPABASE_ANON_KEY =
+  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
+  "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImFrZGVhYnlrcnNpanhubWNyeG10Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTYyMzk3NTgsImV4cCI6MjExMTgxNTc1OH0.xHDRMjmRHuGqaMHN9kf3vN2yA4eCqangJ9TUI_AC9Zw";
 const SHARED_STATE_ID = "main_pos";
 
 const supabase =
