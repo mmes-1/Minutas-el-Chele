@@ -30,6 +30,8 @@ import {
   ShieldCheck,
   TrendingUp,
   TrendingDown,
+  ChevronDown,
+  ChevronUp,
   Delete,
   Users,
 } from "lucide-react";
@@ -253,6 +255,11 @@ export default function App() {
   const [isMounted, setIsMounted] = useState(false);
   const [activeTab, setActiveTab] = useState("ventas");
   const [isOwnerUnlocked, setIsOwnerUnlocked] = useState(false);
+
+  // Estados desplegables solicitados
+  const [invSuppliesOpen, setInvSuppliesOpen] = useState(true);
+  const [finSuppliesCostsOpen, setFinSuppliesCostsOpen] = useState(false);
+  const [finPurchaseHistoryOpen, setFinPurchaseHistoryOpen] = useState(false);
 
   // Catálogo, Insumos, Ventas y Finanzas
   const [products, setProducts] = useState(INITIAL_PRODUCTS);
@@ -562,6 +569,7 @@ export default function App() {
   const handleCreateProduct = (e) => {
     e.preventDefault();
     const cleanName = newProdName.trim();
+    const cleanCategory = newProdCategory.trim() || "General";
     const parsedPrice = parseFloat(newProdPrice);
     const parsedStock = Math.max(0, parseInt(newProdStock, 10) || 0);
 
@@ -573,7 +581,7 @@ export default function App() {
     const newItem = {
       id: `prod-${Date.now()}`,
       name: cleanName,
-      category: newProdCategory,
+      category: cleanCategory,
       price: parsedPrice,
       stock: parsedStock,
       recipe: newProdRecipe,
@@ -585,6 +593,7 @@ export default function App() {
     );
     setProducts(nextProducts);
     setNewProdName("");
+    setNewProdCategory("Minutas");
     setNewProdPrice("");
     setNewProdStock("20");
     setNewProdRecipe([]);
@@ -620,6 +629,7 @@ export default function App() {
     e.preventDefault();
     if (!editingProduct) return;
     const cleanName = editProdName.trim();
+    const cleanCategory = editProdCategory.trim() || "General";
     const parsedPrice = parseFloat(editProdPrice);
     const parsedStock = Math.max(0, parseInt(editProdStock, 10) || 0);
 
@@ -633,7 +643,7 @@ export default function App() {
         ? {
             ...p,
             name: cleanName,
-            category: editProdCategory,
+            category: cleanCategory,
             price: parsedPrice,
             stock: parsedStock,
             recipe: editProdRecipe,
@@ -890,7 +900,6 @@ export default function App() {
 
   // --- EDITAR Y ELIMINAR REGISTROS DEL HISTORIAL DE COMPRAS DE INSUMOS ---
   const recalculatePurchaseTrends = (purchaseList) => {
-    // Recalcular tendencias de precios en orden cronológico (del más antiguo al más reciente)
     const chronological = [...purchaseList].reverse();
     const lastCostBySupply = {};
     const recalculatedChronological = chronological.map((rec) => {
@@ -957,7 +966,6 @@ export default function App() {
     const deltaUnits = newUnitsBought - oldUnitsBought;
     const deltaPrice = newTotalPrice - oldTotalPrice;
 
-    // Ajustar el inventario físico y costos acumulados del insumo vinculado
     const updatedSupplies = supplies.map((s) => {
       if (s.id !== editingPurchase.supplyId) return s;
       return {
@@ -2086,6 +2094,15 @@ export default function App() {
       })),
   ].sort((a, b) => String(a.date || "").localeCompare(String(b.date || "")));
 
+  const availableProductCategories = Array.from(
+    new Set([
+      "Minutas",
+      "Licuados",
+      "Extras",
+      ...products.map((p) => p.category).filter(Boolean),
+    ])
+  );
+
   const availableDebtTypes = Array.from(
     new Set([
       "Servicios",
@@ -2278,7 +2295,7 @@ export default function App() {
             >
               <div className="bg-white p-4 rounded-2xl shadow-sm border border-slate-200 flex flex-wrap items-center justify-between gap-3">
                 <div className="flex flex-wrap gap-1.5">
-                  {["Todos", "Minutas", "Licuados", "Extras"].map((cat) => (
+                  {["Todos", ...availableProductCategories].map((cat) => (
                     <button
                       key={cat}
                       type="button"
@@ -2717,20 +2734,51 @@ export default function App() {
               </div>
             )}
 
-            {/* SECCIÓN 1: MATERIALES E INSUMOS (CONCEPTO, CATEGORÍA Y TOTAL DISPONIBLE) */}
+            {/* SECCIÓN 1: MATERIALES E INSUMOS (CON BOTÓN DESPLEGABLE) */}
             <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
               <div className="p-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h2 className="font-extrabold text-base text-slate-900 flex items-center gap-2">
-                    <Layers size={18} className="text-amber-600" />
-                    <span>Materiales e Insumos</span>
-                  </h2>
-                  <p className="text-xs text-slate-500">
-                    Existencias físicas actuales disponibles para preparación
-                  </p>
+                <div className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setInvSuppliesOpen((prev) => !prev)}
+                    className="w-8 h-8 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 flex items-center justify-center transition"
+                    title={
+                      invSuppliesOpen
+                        ? "Ocultar tabla de Materiales e Insumos"
+                        : "Desplegar tabla de Materiales e Insumos"
+                    }
+                  >
+                    {invSuppliesOpen ? (
+                      <ChevronUp size={17} />
+                    ) : (
+                      <ChevronDown size={17} />
+                    )}
+                  </button>
+                  <div>
+                    <h2 className="font-extrabold text-base text-slate-900 flex items-center gap-2">
+                      <Layers size={18} className="text-amber-600" />
+                      <span>Materiales e Insumos ({supplies.length})</span>
+                    </h2>
+                    <p className="text-xs text-slate-500">
+                      Existencias físicas actuales disponibles para preparación
+                    </p>
+                  </div>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setInvSuppliesOpen((prev) => !prev)}
+                    className="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold flex items-center gap-1"
+                  >
+                    <span>{invSuppliesOpen ? "Ocultar" : "Desplegar"}</span>
+                    {invSuppliesOpen ? (
+                      <ChevronUp size={14} />
+                    ) : (
+                      <ChevronDown size={14} />
+                    )}
+                  </button>
+
                   <button
                     type="button"
                     onClick={openVendorInventoryModal}
@@ -2755,65 +2803,69 @@ export default function App() {
                 </div>
               </div>
 
-              <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse text-xs">
-                  <thead className="bg-slate-50 border-b border-slate-200 text-[11px] uppercase text-slate-500">
-                    <tr>
-                      <th className="py-3 px-4">Concepto</th>
-                      <th className="py-3 px-4">Categoría</th>
-                      <th className="py-3 px-4 text-right">Total disponible</th>
-                      {isOwnerUnlocked && (
-                        <th className="py-3 px-4 text-right">Acciones</th>
-                      )}
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {supplies.map((sup) => (
-                      <tr key={sup.id} className="hover:bg-slate-50">
-                        <td className="py-3 px-4 font-bold text-slate-900">
-                          {sup.name}
-                        </td>
-                        <td className="py-3 px-4">
-                          <span className="px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 font-semibold text-[11px]">
-                            {sup.type}
-                          </span>
-                        </td>
-                        <td className="py-3 px-4 text-right">
-                          <span
-                            className={`px-2.5 py-1 rounded-full font-extrabold ${
-                              sup.stock <= 10
-                                ? "bg-amber-100 text-amber-900"
-                                : "bg-emerald-100 text-emerald-900"
-                            }`}
-                          >
-                            {sup.stock} uds
-                          </span>
-                        </td>
+              {invSuppliesOpen && (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead className="bg-slate-50 border-b border-slate-200 text-[11px] uppercase text-slate-500">
+                      <tr>
+                        <th className="py-3 px-4">Concepto</th>
+                        <th className="py-3 px-4">Categoría</th>
+                        <th className="py-3 px-4 text-right">
+                          Total disponible
+                        </th>
                         {isOwnerUnlocked && (
-                          <td className="py-3 px-4 text-right whitespace-nowrap">
-                            <button
-                              type="button"
-                              onClick={() => openEditSupplyModal(sup)}
-                              className="p-1.5 rounded-lg text-slate-600 hover:bg-slate-200"
-                              title="Editar insumo y stock compartido"
-                            >
-                              <Pencil size={14} />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => executeDeleteSupply(sup)}
-                              className="p-1.5 rounded-lg text-red-600 hover:bg-red-50 ml-1"
-                              title="Eliminar insumo"
-                            >
-                              <Trash2 size={14} />
-                            </button>
-                          </td>
+                          <th className="py-3 px-4 text-right">Acciones</th>
                         )}
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {supplies.map((sup) => (
+                        <tr key={sup.id} className="hover:bg-slate-50">
+                          <td className="py-3 px-4 font-bold text-slate-900">
+                            {sup.name}
+                          </td>
+                          <td className="py-3 px-4">
+                            <span className="px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 font-semibold text-[11px]">
+                              {sup.type}
+                            </span>
+                          </td>
+                          <td className="py-3 px-4 text-right">
+                            <span
+                              className={`px-2.5 py-1 rounded-full font-extrabold ${
+                                sup.stock <= 10
+                                  ? "bg-amber-100 text-amber-900"
+                                  : "bg-emerald-100 text-emerald-900"
+                              }`}
+                            >
+                              {sup.stock} uds
+                            </span>
+                          </td>
+                          {isOwnerUnlocked && (
+                            <td className="py-3 px-4 text-right whitespace-nowrap">
+                              <button
+                                type="button"
+                                onClick={() => openEditSupplyModal(sup)}
+                                className="p-1.5 rounded-lg text-slate-600 hover:bg-slate-200"
+                                title="Editar insumo y stock compartido"
+                              >
+                                <Pencil size={14} />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => executeDeleteSupply(sup)}
+                                className="p-1.5 rounded-lg text-red-600 hover:bg-red-50 ml-1"
+                                title="Eliminar insumo"
+                              >
+                                <Trash2 size={14} />
+                              </button>
+                            </td>
+                          )}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </div>
 
             {/* SECCIÓN 2: PRODUCTOS DEL MENÚ Y RECETAS DE INSUMOS */}
@@ -2846,15 +2898,14 @@ export default function App() {
                     <label className="block text-xs font-bold text-slate-700 mb-1">
                       Categoría
                     </label>
-                    <select
+                    <input
+                      type="text"
+                      list="categorias-menu-existentes"
                       value={newProdCategory}
                       onChange={(e) => setNewProdCategory(e.target.value)}
-                      className="w-full px-2.5 py-2 text-xs border border-slate-300 rounded-xl bg-white"
-                    >
-                      <option value="Minutas">Minutas</option>
-                      <option value="Licuados">Licuados</option>
-                      <option value="Extras">Extras</option>
-                    </select>
+                      placeholder="Escribir o elegir..."
+                      className="w-full px-2.5 py-2 text-xs border border-slate-300 rounded-xl bg-white focus:outline-none focus:border-amber-500"
+                    />
                   </div>
                   <div>
                     <label className="block text-xs font-bold text-slate-700 mb-1">
@@ -3449,166 +3500,226 @@ export default function App() {
               )}
             </div>
 
-            {/* PANEL DE COSTOS Y COMPRAS DE MATERIALES E INSUMOS */}
+            {/* PANEL DE COSTOS Y COMPRAS DE MATERIALES E INSUMOS (DESPLEGABLE) */}
             <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
               <div className="p-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h2 className="font-extrabold text-base text-slate-900">
-                    Materiales e Insumos (Costos y Compras)
-                  </h2>
-                  <p className="text-xs text-slate-500">
-                    Desglose financiero de inversión por insumo (Total invertido: $
-                    {totalInvestedInSupplies.toFixed(2)} · Margen bruto vs insumos: $
-                    {grossProfitVsSupplies.toFixed(2)})
-                  </p>
+                <div className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setFinSuppliesCostsOpen((prev) => !prev)}
+                    className="w-8 h-8 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 flex items-center justify-center transition"
+                    title={
+                      finSuppliesCostsOpen
+                        ? "Ocultar Materiales e Insumos (Costos y Compras)"
+                        : "Desplegar Materiales e Insumos (Costos y Compras)"
+                    }
+                  >
+                    {finSuppliesCostsOpen ? (
+                      <ChevronUp size={17} />
+                    ) : (
+                      <ChevronDown size={17} />
+                    )}
+                  </button>
+                  <div>
+                    <h2 className="font-extrabold text-base text-slate-900">
+                      Materiales e Insumos (Costos y Compras) ({supplies.length})
+                    </h2>
+                    <p className="text-xs text-slate-500">
+                      Desglose financiero de inversión por insumo (Total invertido: $
+                      {totalInvestedInSupplies.toFixed(2)} · Margen bruto vs insumos: $
+                      {grossProfitVsSupplies.toFixed(2)})
+                    </p>
+                  </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={openRegisterSupplyModal}
-                  className="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-extrabold flex items-center gap-1.5"
-                >
-                  <Plus size={14} />
-                  <span>Registrar Insumo / Compra</span>
-                </button>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setFinSuppliesCostsOpen((prev) => !prev)}
+                    className="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold flex items-center gap-1"
+                  >
+                    <span>
+                      {finSuppliesCostsOpen ? "Ocultar tabla" : "Desplegar tabla"}
+                    </span>
+                    {finSuppliesCostsOpen ? (
+                      <ChevronUp size={14} />
+                    ) : (
+                      <ChevronDown size={14} />
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={openRegisterSupplyModal}
+                    className="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-extrabold flex items-center gap-1.5"
+                  >
+                    <Plus size={14} />
+                    <span>Registrar Insumo / Compra</span>
+                  </button>
+                </div>
               </div>
 
-              <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse text-xs">
-                  <thead className="bg-slate-50 border-b border-slate-200 text-[11px] uppercase text-slate-500">
-                    <tr>
-                      <th className="py-3 px-4">Insumo</th>
-                      <th className="py-3 px-3">Tipo</th>
-                      <th className="py-3 px-3 text-right">Unid. Compradas</th>
-                      <th className="py-3 px-3 text-right">Trae / Unid.</th>
-                      <th className="py-3 px-3 text-right">Precio / Unid.</th>
-                      <th className="py-3 px-3 text-right">Costo / Pieza</th>
-                      <th className="py-3 px-3 text-right">Inversión Total</th>
-                      <th className="py-3 px-4 text-right">Acciones</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {supplies.map((s) => {
-                      const m = computeSupplyPurchaseMetrics(s);
-                      return (
-                        <tr key={s.id} className="hover:bg-slate-50">
-                          <td className="py-2.5 px-4 font-bold text-slate-900">
-                            <div className="flex items-center gap-1.5">
-                              <span>{s.name}</span>
+              {finSuppliesCostsOpen && (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead className="bg-slate-50 border-b border-slate-200 text-[11px] uppercase text-slate-500">
+                      <tr>
+                        <th className="py-3 px-4">Insumo</th>
+                        <th className="py-3 px-3">Tipo</th>
+                        <th className="py-3 px-3 text-right">Unid. Compradas</th>
+                        <th className="py-3 px-3 text-right">Trae / Unid.</th>
+                        <th className="py-3 px-3 text-right">Precio / Unid.</th>
+                        <th className="py-3 px-3 text-right">Costo / Pieza</th>
+                        <th className="py-3 px-3 text-right">Inversión Total</th>
+                        <th className="py-3 px-4 text-right">Acciones</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {supplies.map((s) => {
+                        const m = computeSupplyPurchaseMetrics(s);
+                        return (
+                          <tr key={s.id} className="hover:bg-slate-50">
+                            <td className="py-2.5 px-4 font-bold text-slate-900">
+                              <div className="flex items-center gap-1.5">
+                                <span>{s.name}</span>
+                                <button
+                                  type="button"
+                                  onClick={() => openEditSupplyModal(s)}
+                                  className="p-1 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-200 transition"
+                                  title="Editar nombre, categoría o stock en inventario"
+                                >
+                                  <Pencil size={12} />
+                                </button>
+                              </div>
+                            </td>
+                            <td className="py-2.5 px-3 text-slate-600">
+                              {s.type}
+                            </td>
+                            <td className="py-2.5 px-3 text-right">
+                              {m.unitsBought}
+                            </td>
+                            <td className="py-2.5 px-3 text-right">
+                              {m.qtyPerUnit}
+                            </td>
+                            <td className="py-2.5 px-3 text-right">
+                              ${m.unitPrice.toFixed(2)}
+                            </td>
+                            <td className="py-2.5 px-3 text-right font-mono text-slate-700">
+                              ${m.costPerPiece.toFixed(4)}
+                            </td>
+                            <td className="py-2.5 px-3 text-right font-extrabold text-amber-800">
+                              ${m.totalPrice.toFixed(2)}
+                            </td>
+                            <td className="py-2.5 px-4 text-right whitespace-nowrap">
                               <button
                                 type="button"
                                 onClick={() => openEditSupplyModal(s)}
-                                className="p-1 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-200 transition"
-                                title="Editar nombre, categoría o stock en inventario"
+                                className="p-1.5 rounded-lg text-slate-600 hover:bg-slate-200"
+                                title="Editar insumo (nombre, categoría y stock en inventario)"
                               >
-                                <Pencil size={12} />
+                                <Pencil size={13} />
                               </button>
-                            </div>
-                          </td>
-                          <td className="py-2.5 px-3 text-slate-600">
-                            {s.type}
-                          </td>
-                          <td className="py-2.5 px-3 text-right">
-                            {m.unitsBought}
-                          </td>
-                          <td className="py-2.5 px-3 text-right">
-                            {m.qtyPerUnit}
-                          </td>
-                          <td className="py-2.5 px-3 text-right">
-                            ${m.unitPrice.toFixed(2)}
-                          </td>
-                          <td className="py-2.5 px-3 text-right font-mono text-slate-700">
-                            ${m.costPerPiece.toFixed(4)}
-                          </td>
-                          <td className="py-2.5 px-3 text-right font-extrabold text-amber-800">
-                            ${m.totalPrice.toFixed(2)}
-                          </td>
-                          <td className="py-2.5 px-4 text-right whitespace-nowrap">
+                              <button
+                                type="button"
+                                onClick={() => executeDeleteSupply(s)}
+                                className="p-1.5 rounded-lg text-red-600 hover:bg-red-50 ml-1"
+                                title="Eliminar insumo"
+                              >
+                                <Trash2 size={13} />
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+
+              {/* HISTORIAL DE COMPRAS DE INSUMOS Y TENDENCIA DE PRECIOS (DESPLEGABLE) */}
+              {supplyPurchases.length > 0 && (
+                <div className="p-4 bg-slate-50 border-t border-slate-200 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="text-xs font-extrabold uppercase text-slate-600">
+                      Historial de Compras de Insumos y Tendencia de Precios (
+                      {supplyPurchases.length})
+                    </h3>
+                    <button
+                      type="button"
+                      onClick={() => setFinPurchaseHistoryOpen((prev) => !prev)}
+                      className="px-2.5 py-1 rounded-lg bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 text-[11px] font-bold flex items-center gap-1 transition"
+                    >
+                      <span>
+                        {finPurchaseHistoryOpen ? "Ocultar" : "Desplegar"}
+                      </span>
+                      {finPurchaseHistoryOpen ? (
+                        <ChevronUp size={13} />
+                      ) : (
+                        <ChevronDown size={13} />
+                      )}
+                    </button>
+                  </div>
+
+                  {finPurchaseHistoryOpen && (
+                    <div className="divide-y divide-slate-200 text-xs pt-1">
+                      {supplyPurchases.map((rec) => (
+                        <div
+                          key={rec.id}
+                          className="py-2.5 flex flex-wrap items-center justify-between gap-2"
+                        >
+                          <div>
+                            <span className="font-bold text-slate-900">
+                              {rec.supplyName}
+                            </span>{" "}
+                            <span className="text-slate-500">
+                              ({rec.date} · {rec.unitsBought} paq ×{" "}
+                              {rec.qtyPerUnit} = +{rec.totalPieces} piezas por $
+                              {Number(rec.totalPrice).toFixed(2)})
+                            </span>
+                          </div>
+
+                          <div className="flex items-center gap-2">
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[11px] font-bold flex items-center gap-1 ${
+                                rec.priceTrend === "Subió"
+                                  ? "bg-red-100 text-red-700"
+                                  : rec.priceTrend === "Bajó"
+                                  ? "bg-emerald-100 text-emerald-700"
+                                  : "bg-slate-200 text-slate-700"
+                              }`}
+                            >
+                              {rec.priceTrend === "Subió" && (
+                                <TrendingUp size={12} />
+                              )}
+                              {rec.priceTrend === "Bajó" && (
+                                <TrendingDown size={12} />
+                              )}
+                              {rec.priceTrend}
+                              {rec.pricePctChange !== 0 &&
+                                ` (${rec.pricePctChange > 0 ? "+" : ""}${rec.pricePctChange.toFixed(1)}%)`}
+                            </span>
+
                             <button
                               type="button"
-                              onClick={() => openEditSupplyModal(s)}
+                              onClick={() => openEditPurchaseModal(rec)}
                               className="p-1.5 rounded-lg text-slate-600 hover:bg-slate-200"
-                              title="Editar insumo (nombre, categoría y stock en inventario)"
+                              title="Editar compra registrada"
                             >
                               <Pencil size={13} />
                             </button>
                             <button
                               type="button"
-                              onClick={() => executeDeleteSupply(s)}
-                              className="p-1.5 rounded-lg text-red-600 hover:bg-red-50 ml-1"
-                              title="Eliminar insumo"
+                              onClick={() => handleDeletePurchaseRecord(rec)}
+                              className="p-1.5 rounded-lg text-red-600 hover:bg-red-100"
+                              title="Eliminar compra registrada"
                             >
                               <Trash2 size={13} />
                             </button>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-
-              {supplyPurchases.length > 0 && (
-                <div className="p-4 bg-slate-50 border-t border-slate-200 space-y-2">
-                  <h3 className="text-xs font-extrabold uppercase text-slate-600">
-                    Historial de Compras de Insumos y Tendencia de Precios
-                  </h3>
-                  <div className="divide-y divide-slate-200 text-xs">
-                    {supplyPurchases.map((rec) => (
-                      <div
-                        key={rec.id}
-                        className="py-2.5 flex flex-wrap items-center justify-between gap-2"
-                      >
-                        <div>
-                          <span className="font-bold text-slate-900">
-                            {rec.supplyName}
-                          </span>{" "}
-                          <span className="text-slate-500">
-                            ({rec.date} · {rec.unitsBought} paq × {rec.qtyPerUnit} = +{rec.totalPieces} piezas por $
-                            {Number(rec.totalPrice).toFixed(2)})
-                          </span>
+                          </div>
                         </div>
-
-                        <div className="flex items-center gap-2">
-                          <span
-                            className={`px-2 py-0.5 rounded-full text-[11px] font-bold flex items-center gap-1 ${
-                              rec.priceTrend === "Subió"
-                                ? "bg-red-100 text-red-700"
-                                : rec.priceTrend === "Bajó"
-                                ? "bg-emerald-100 text-emerald-700"
-                                : "bg-slate-200 text-slate-700"
-                            }`}
-                          >
-                            {rec.priceTrend === "Subió" && (
-                              <TrendingUp size={12} />
-                            )}
-                            {rec.priceTrend === "Bajó" && (
-                              <TrendingDown size={12} />
-                            )}
-                            {rec.priceTrend}
-                            {rec.pricePctChange !== 0 &&
-                              ` (${rec.pricePctChange > 0 ? "+" : ""}${rec.pricePctChange.toFixed(1)}%)`}
-                          </span>
-
-                          <button
-                            type="button"
-                            onClick={() => openEditPurchaseModal(rec)}
-                            className="p-1.5 rounded-lg text-slate-600 hover:bg-slate-200"
-                            title="Editar compra registrada"
-                          >
-                            <Pencil size={13} />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleDeletePurchaseRecord(rec)}
-                            className="p-1.5 rounded-lg text-red-600 hover:bg-red-100"
-                            title="Eliminar compra registrada"
-                          >
-                            <Trash2 size={13} />
-                          </button>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -3956,6 +4067,12 @@ export default function App() {
           </div>
         )}
       </main>
+
+      <datalist id="categorias-menu-existentes">
+        {availableProductCategories.map((cat) => (
+          <option key={cat} value={cat} />
+        ))}
+      </datalist>
 
       <datalist id="tipos-deuda-existentes">
         {availableDebtTypes.map((tp) => (
@@ -4577,15 +4694,13 @@ export default function App() {
                   <label className="block font-bold text-slate-700 mb-1">
                     Categoría
                   </label>
-                  <select
+                  <input
+                    type="text"
+                    list="categorias-menu-existentes"
                     value={editProdCategory}
                     onChange={(e) => setEditProdCategory(e.target.value)}
                     className="w-full px-2 py-2 border border-slate-300 rounded-xl bg-white"
-                  >
-                    <option value="Minutas">Minutas</option>
-                    <option value="Licuados">Licuados</option>
-                    <option value="Extras">Extras</option>
-                  </select>
+                  />
                 </div>
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">
