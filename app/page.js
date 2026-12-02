@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useRef } from "react";
+import { createClient } from "@supabase/supabase-js";
 import {
   ShoppingCart,
   Package,
@@ -18,7 +19,6 @@ import {
   ArrowRightLeft,
   Search,
   CheckCircle2,
-  EyeOff,
   ClipboardCheck,
   Calendar,
   Target,
@@ -36,7 +36,17 @@ import {
   Users,
 } from "lucide-react";
 
-const XLSX_CDN_URL = "https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js";
+const XLSX_CDN_URL =
+  "https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js";
+
+const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL || "";
+const SUPABASE_ANON_KEY = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "";
+const SHARED_STATE_ID = "main_pos";
+
+const supabase =
+  SUPABASE_URL && SUPABASE_ANON_KEY
+    ? createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
+    : null;
 
 function loadXlsxLibrary() {
   return new Promise((resolve, reject) => {
@@ -44,10 +54,14 @@ function loadXlsxLibrary() {
       resolve(window.XLSX);
       return;
     }
-    const existingScript = document.querySelector(`script[src="${XLSX_CDN_URL}"]`);
+    const existingScript = document.querySelector(
+      `script[src="${XLSX_CDN_URL}"]`
+    );
     if (existingScript) {
       existingScript.addEventListener("load", () => resolve(window.XLSX));
-      existingScript.addEventListener("error", () => reject(new Error("No se pudo cargar XLSX")));
+      existingScript.addEventListener("error", () =>
+        reject(new Error("No se pudo cargar XLSX"))
+      );
       return;
     }
     const script = document.createElement("script");
@@ -60,7 +74,8 @@ function loadXlsxLibrary() {
         reject(new Error("XLSX no disponible después de cargar el script"));
       }
     };
-    script.onerror = () => reject(new Error("Error cargando librería Excel desde CDN"));
+    script.onerror = () =>
+      reject(new Error("Error cargando librería Excel desde CDN"));
     document.head.appendChild(script);
   });
 }
@@ -208,9 +223,14 @@ function computeSupplyPurchaseMetrics(sup) {
   const unitsBought = Math.max(0, parseFloat(sup.unitsBought) || 0);
   const qtyPerUnit = Math.max(1, parseFloat(sup.qtyPerUnit) || 1);
   const unitPrice = Math.max(0, parseFloat(sup.unitPrice) || 0);
-  const totalPieces = unitsBought > 0 ? unitsBought * qtyPerUnit : Math.max(0, parseFloat(sup.stock) || 0);
+  const totalPieces =
+    unitsBought > 0
+      ? unitsBought * qtyPerUnit
+      : Math.max(0, parseFloat(sup.stock) || 0);
   const totalPrice =
-    sup.totalPrice !== undefined && sup.totalPrice !== null && sup.totalPrice !== ""
+    sup.totalPrice !== undefined &&
+    sup.totalPrice !== null &&
+    sup.totalPrice !== ""
       ? Math.max(0, parseFloat(sup.totalPrice) || 0)
       : unitsBought * unitPrice;
   const costPerPiece = totalPieces > 0 ? totalPrice / totalPieces : 0;
@@ -256,6 +276,14 @@ export default function App() {
   const [activeTab, setActiveTab] = useState("ventas");
   const [isOwnerUnlocked, setIsOwnerUnlocked] = useState(false);
 
+  // Estado de sincronización con Supabase
+  const [cloudReady, setCloudReady] = useState(false);
+  const [syncStatus, setSyncStatus] = useState(
+    supabase ? "Conectando..." : "Solo local"
+  );
+  const isApplyingRemoteRef = useRef(false);
+  const lastRemoteSnapshotRef = useRef("");
+
   // Estados desplegables solicitados
   const [invSuppliesOpen, setInvSuppliesOpen] = useState(true);
   const [finSuppliesCostsOpen, setFinSuppliesCostsOpen] = useState(false);
@@ -287,7 +315,7 @@ export default function App() {
   const [passwordError, setPasswordError] = useState("");
   const [pendingOwnerAction, setPendingOwnerAction] = useState(null);
 
-  // Modal Registrar Insumo / Compra (siempre pide contraseña al abrir)
+  // Modal Registrar Insumo / Compra
   const [supplyModalOpen, setSupplyModalOpen] = useState(false);
   const [supplyTargetId, setSupplyTargetId] = useState("NEW");
   const [newSupplyName, setNewSupplyName] = useState("");
@@ -306,7 +334,7 @@ export default function App() {
   const [editPurUnitPrice, setEditPurUnitPrice] = useState("0");
   const [editPurDate, setEditPurDate] = useState("");
 
-  // Modal Editar Insumo en Inventario (sincroniza stock compartido con todos los sabores/productos)
+  // Modal Editar Insumo en Inventario
   const [editingSupply, setEditingSupply] = useState(null);
   const [editSupplyName, setEditSupplyName] = useState("");
   const [editSupplyType, setEditSupplyType] = useState("Minutas");
@@ -332,7 +360,7 @@ export default function App() {
   const [editSelectedSupplyId, setEditSelectedSupplyId] = useState("");
   const [editSelectedSupplyQty, setEditSelectedSupplyQty] = useState("1");
 
-  // Actualización rápida de inventario por vendedor (requiere aprobación del dueño)
+  // Actualización rápida de inventario por vendedor
   const [updateInvModalOpen, setUpdateInvModalOpen] = useState(false);
   const [invVendorName, setInvVendorName] = useState("");
   const [invDraftInputs, setInvDraftInputs] = useState({});
@@ -380,7 +408,7 @@ export default function App() {
   const [importFeedback, setImportFeedback] = useState("");
   const fileInputRef = useRef(null);
 
-  // Notificación y confirmación en pantalla (sin usar alert/confirm nativos)
+  // Notificación y confirmación en pantalla
   const [statusMessage, setStatusMessage] = useState(null);
   const [confirmDialog, setConfirmDialog] = useState(null);
 
@@ -391,12 +419,103 @@ export default function App() {
     }, 4500);
   };
 
-  // Cargar datos guardados en localStorage al iniciar
+  const applySharedSnapshot = (payload) => {
+    if (!payload || typeof payload !== "object") return;
+    isApplyingRemoteRef.current = true;
+    try {
+      const nextSupplies = Array.isArray(payload.supplies)
+        ? payload.supplies
+        : INITIAL_SUPPLIES;
+      const nextProducts = Array.isArray(payload.products)
+        ? syncProductsWithSharedSupplies(payload.products, nextSupplies)
+        : syncProductsWithSharedSupplies(INITIAL_PRODUCTS, nextSupplies);
+      const nextSales = Array.isArray(payload.sales) ? payload.sales : [];
+      const nextPurchases = Array.isArray(payload.supplyPurchases)
+        ? payload.supplyPurchases
+        : [];
+      const nextLogs = Array.isArray(payload.inventoryLogs)
+        ? payload.inventoryLogs
+        : [];
+      const nextPendingInv = Array.isArray(payload.pendingInvUpdates)
+        ? payload.pendingInvUpdates
+        : [];
+      const nextFinancial =
+        payload.financial && typeof payload.financial === "object"
+          ? {
+              ...INITIAL_FINANCIAL,
+              ...payload.financial,
+              reinvestments: Array.isArray(payload.financial.reinvestments)
+                ? payload.financial.reinvestments
+                : [],
+              employees: Array.isArray(payload.financial.employees)
+                ? payload.financial.employees
+                : [],
+              otherDebts: Array.isArray(payload.financial.otherDebts)
+                ? payload.financial.otherDebts
+                : [],
+            }
+          : INITIAL_FINANCIAL;
+
+      lastRemoteSnapshotRef.current = JSON.stringify({
+        products: nextProducts,
+        supplies: nextSupplies,
+        sales: nextSales,
+        supplyPurchases: nextPurchases,
+        inventoryLogs: nextLogs,
+        pendingInvUpdates: nextPendingInv,
+        financial: nextFinancial,
+      });
+
+      setSupplies(nextSupplies);
+      setProducts(nextProducts);
+      setSales(nextSales);
+      setSupplyPurchases(nextPurchases);
+      setInventoryLogs(nextLogs);
+      setPendingInvUpdates(nextPendingInv);
+      setFinancial(nextFinancial);
+      setGoalInput(String(nextFinancial.goalAmount ?? 1500));
+
+      try {
+        localStorage.setItem("chele_v8_products", JSON.stringify(nextProducts));
+        localStorage.setItem("chele_v8_supplies", JSON.stringify(nextSupplies));
+        localStorage.setItem("chele_v8_sales", JSON.stringify(nextSales));
+        localStorage.setItem(
+          "chele_v8_purchases",
+          JSON.stringify(nextPurchases)
+        );
+        localStorage.setItem("chele_v8_inv_logs", JSON.stringify(nextLogs));
+        localStorage.setItem(
+          "chele_v8_pending_inv",
+          JSON.stringify(nextPendingInv)
+        );
+        localStorage.setItem(
+          "chele_v8_financial",
+          JSON.stringify(nextFinancial)
+        );
+      } catch (e) {
+        console.error("Error guardando caché local:", e);
+      }
+    } finally {
+      setTimeout(() => {
+        isApplyingRemoteRef.current = false;
+      }, 150);
+    }
+  };
+
+  // Cargar caché local inicial y conectar con Supabase en tiempo real
   useEffect(() => {
     setIsMounted(true);
-    loadXlsxLibrary().catch(() => {
-      // Se intentará nuevamente al importar o exportar Excel
-    });
+    loadXlsxLibrary().catch(() => {});
+
+    let localSnapshot = {
+      products: INITIAL_PRODUCTS,
+      supplies: INITIAL_SUPPLIES,
+      sales: [],
+      supplyPurchases: [],
+      inventoryLogs: [],
+      pendingInvUpdates: [],
+      financial: INITIAL_FINANCIAL,
+    };
 
     try {
       const savedProducts = localStorage.getItem("chele_v8_products");
@@ -410,43 +529,144 @@ export default function App() {
       const parsedSupplies = savedSupplies
         ? JSON.parse(savedSupplies)
         : INITIAL_SUPPLIES;
+      const parsedProducts = savedProducts
+        ? syncProductsWithSharedSupplies(JSON.parse(savedProducts), parsedSupplies)
+        : syncProductsWithSharedSupplies(INITIAL_PRODUCTS, parsedSupplies);
+      const parsedSales = savedSales ? JSON.parse(savedSales) : [];
+      const parsedPurchases = savedPurchases ? JSON.parse(savedPurchases) : [];
+      const parsedLogs = savedLogs ? JSON.parse(savedLogs) : [];
+      const parsedPendingInv = savedPendingInv
+        ? JSON.parse(savedPendingInv)
+        : [];
+      const parsedFinancial = savedFinancial
+        ? { ...INITIAL_FINANCIAL, ...JSON.parse(savedFinancial) }
+        : INITIAL_FINANCIAL;
+
+      localSnapshot = {
+        products: parsedProducts,
+        supplies: parsedSupplies,
+        sales: parsedSales,
+        supplyPurchases: parsedPurchases,
+        inventoryLogs: parsedLogs,
+        pendingInvUpdates: parsedPendingInv,
+        financial: parsedFinancial,
+      };
+
       setSupplies(parsedSupplies);
-
-      if (savedProducts) {
-        const parsedProducts = JSON.parse(savedProducts);
-        setProducts(
-          syncProductsWithSharedSupplies(parsedProducts, parsedSupplies)
-        );
-      } else {
-        setProducts(
-          syncProductsWithSharedSupplies(INITIAL_PRODUCTS, parsedSupplies)
-        );
-      }
-
-      if (savedSales) setSales(JSON.parse(savedSales));
-      if (savedPurchases) setSupplyPurchases(JSON.parse(savedPurchases));
-      if (savedLogs) setInventoryLogs(JSON.parse(savedLogs));
-      if (savedPendingInv) setPendingInvUpdates(JSON.parse(savedPendingInv));
-      if (savedFinancial) {
-        const parsedFin = JSON.parse(savedFinancial);
-        setFinancial(parsedFin);
-        setGoalInput(String(parsedFin.goalAmount ?? 1500));
-      }
+      setProducts(parsedProducts);
+      setSales(parsedSales);
+      setSupplyPurchases(parsedPurchases);
+      setInventoryLogs(parsedLogs);
+      setPendingInvUpdates(parsedPendingInv);
+      setFinancial(parsedFinancial);
+      setGoalInput(String(parsedFinancial.goalAmount ?? 1500));
     } catch (e) {
       console.error("Error cargando datos locales:", e);
     }
+
+    if (!supabase) {
+      setCloudReady(true);
+      setSyncStatus("Sin nube");
+      return;
+    }
+
+    let isCancelled = false;
+
+    const initCloudSync = async () => {
+      try {
+        const { data, error } = await supabase
+          .from("pos_state")
+          .select("data")
+          .eq("id", SHARED_STATE_ID)
+          .maybeSingle();
+
+        if (isCancelled) return;
+
+        if (error) {
+          console.error("Error leyendo Supabase:", error);
+          setSyncStatus("Respaldo local");
+          setCloudReady(true);
+          return;
+        }
+
+        if (data && data.data) {
+          applySharedSnapshot(data.data);
+          setSyncStatus("Sincronizado");
+        } else {
+          // Si la nube aún no tiene registro, sube el estado local inicial
+          const { error: upsertErr } = await supabase.from("pos_state").upsert(
+            {
+              id: SHARED_STATE_ID,
+              data: localSnapshot,
+              updated_at: new Date().toISOString(),
+            },
+            { onConflict: "id" }
+          );
+          if (upsertErr) {
+            console.error("Error inicializando nube:", upsertErr);
+            setSyncStatus("Respaldo local");
+          } else {
+            lastRemoteSnapshotRef.current = JSON.stringify(localSnapshot);
+            setSyncStatus("Sincronizado");
+          }
+        }
+      } catch (err) {
+        console.error("Fallo de red en Supabase:", err);
+        if (!isCancelled) setSyncStatus("Respaldo local");
+      } finally {
+        if (!isCancelled) setCloudReady(true);
+      }
+    };
+
+    initCloudSync();
+
+    const channel = supabase
+      .channel("pos_state_realtime")
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "pos_state",
+          filter: `id=eq.${SHARED_STATE_ID}`,
+        },
+        (payload) => {
+          const remoteData = payload.new?.data;
+          if (!remoteData) return;
+          const serialized = JSON.stringify(remoteData);
+          if (serialized !== lastRemoteSnapshotRef.current) {
+            applySharedSnapshot(remoteData);
+            setSyncStatus("Actualizado");
+          }
+        }
+      )
+      .subscribe();
+
+    return () => {
+      isCancelled = true;
+      supabase.removeChannel(channel);
+    };
   }, []);
 
-  // Guardar automáticamente en localStorage
+  // Guardar en localStorage y sincronizar automáticamente con Supabase al cambiar los datos
   useEffect(() => {
+    if (!isMounted) return;
+
+    const snapshot = {
+      products,
+      supplies,
+      sales,
+      supplyPurchases,
+      inventoryLogs,
+      pendingInvUpdates,
+      financial,
+    };
+
     try {
       localStorage.setItem("chele_v8_products", JSON.stringify(products));
       localStorage.setItem("chele_v8_supplies", JSON.stringify(supplies));
       localStorage.setItem("chele_v8_sales", JSON.stringify(sales));
-      localStorage.setItem(
-        "chele_v8_purchases",
-        JSON.stringify(supplyPurchases)
-      );
+      localStorage.setItem("chele_v8_purchases", JSON.stringify(supplyPurchases));
       localStorage.setItem("chele_v8_inv_logs", JSON.stringify(inventoryLogs));
       localStorage.setItem(
         "chele_v8_pending_inv",
@@ -456,7 +676,40 @@ export default function App() {
     } catch (e) {
       console.error("Error guardando datos locales:", e);
     }
+
+    if (!supabase || !cloudReady || isApplyingRemoteRef.current) return;
+
+    const serialized = JSON.stringify(snapshot);
+    if (serialized === lastRemoteSnapshotRef.current) return;
+
+    setSyncStatus("Guardando...");
+    const timer = setTimeout(async () => {
+      try {
+        const { error } = await supabase.from("pos_state").upsert(
+          {
+            id: SHARED_STATE_ID,
+            data: snapshot,
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: "id" }
+        );
+        if (error) {
+          console.error("Error guardando en Supabase:", error);
+          setSyncStatus("Respaldo local");
+        } else {
+          lastRemoteSnapshotRef.current = serialized;
+          setSyncStatus("Sincronizado");
+        }
+      } catch (err) {
+        console.error("Error de conexión al guardar en nube:", err);
+        setSyncStatus("Respaldo local");
+      }
+    }, 300);
+
+    return () => clearTimeout(timer);
   }, [
+    isMounted,
+    cloudReady,
     products,
     supplies,
     sales,
@@ -696,7 +949,7 @@ export default function App() {
     });
   };
 
-  // --- EDITAR MATERIAL O INSUMO EN INVENTARIO (ACTUALIZA TODO EL SISTEMA) ---
+  // --- EDITAR MATERIAL O INSUMO EN INVENTARIO ---
   const openEditSupplyModal = (supObj) => {
     setEditingSupply(supObj);
     setEditSupplyName(supObj.name);
@@ -727,13 +980,11 @@ export default function App() {
         : s
     );
 
-    // Sincronizar inmediatamente todos los sabores/productos que comparten este insumo
     const updatedProducts = syncProductsWithSharedSupplies(
       products,
       updatedSupplies
     );
 
-    // Actualizar también el nombre en el historial de compras de insumos si cambió
     const updatedPurchases = supplyPurchases.map((rec) =>
       rec.supplyId === editingSupply.id
         ? { ...rec, supplyName: cleanName, supplyType: editSupplyType }
@@ -750,7 +1001,7 @@ export default function App() {
     );
   };
 
-  // --- REGISTRAR COMPRA / INSUMO (RESPETA ESTADO DUEÑO ACTIVO) ---
+  // --- REGISTRAR COMPRA / INSUMO ---
   const openRegisterSupplyModal = () => {
     requestOwnerAction(() => {
       setSupplyTargetId("NEW");
@@ -791,7 +1042,10 @@ export default function App() {
     const unitPrice = Math.max(0, parseFloat(newSupplyUnitPrice) || 0);
 
     if (unitsBought <= 0) {
-      showNotice("La cantidad de unidades compradas debe ser mayor a 0.", "error");
+      showNotice(
+        "La cantidad de unidades compradas debe ser mayor a 0.",
+        "error"
+      );
       return;
     }
 
@@ -810,14 +1064,13 @@ export default function App() {
       }
       targetSupplyId = `sup-${Date.now()}`;
     } else {
-      const existing = supplies.find((s) => s.id === supplyTargetId);
+      const existing = supplies.find((s) => s.id === targetSupplyId);
       if (existing) {
         targetSupplyName = existing.name;
         targetSupplyType = existing.type;
       }
     }
 
-    // Buscar compra anterior de ese insumo para calcular tendencia de precio
     const prevPurchases = supplyPurchases.filter(
       (p) =>
         p.supplyId === targetSupplyId ||
@@ -950,7 +1203,10 @@ export default function App() {
     const newUnitPrice = Math.max(0, parseFloat(editPurUnitPrice) || 0);
 
     if (newUnitsBought <= 0) {
-      showNotice("La cantidad de paquetes/unidades debe ser mayor a 0.", "error");
+      showNotice(
+        "La cantidad de paquetes/unidades debe ser mayor a 0.",
+        "error"
+      );
       return;
     }
 
@@ -1008,7 +1264,11 @@ export default function App() {
   const handleDeletePurchaseRecord = (rec) => {
     setConfirmDialog({
       title: "Eliminar Registro de Compra",
-      message: `¿Eliminar la compra de "${rec.supplyName}" (+${rec.totalPieces} piezas por $${Number(rec.totalPrice).toFixed(2)}) del ${rec.date}? También se descontarán esas ${rec.totalPieces} piezas del inventario actual.`,
+      message: `¿Eliminar la compra de "${rec.supplyName}" (+${rec.totalPieces} piezas por $${Number(
+        rec.totalPrice
+      ).toFixed(2)}) del ${rec.date}? También se descontarán esas ${
+        rec.totalPieces
+      } piezas del inventario actual.`,
       onConfirm: () => {
         const piecesToRevert = parseFloat(rec.totalPieces) || 0;
         const unitsToRevert = parseFloat(rec.unitsBought) || 0;
@@ -1019,13 +1279,17 @@ export default function App() {
           return {
             ...s,
             stock: Math.max(0, (parseFloat(s.stock) || 0) - piecesToRevert),
-            unitsBought: Math.max(0, (parseFloat(s.unitsBought) || 0) - unitsToRevert),
+            unitsBought: Math.max(
+              0,
+              (parseFloat(s.unitsBought) || 0) - unitsToRevert
+            ),
             totalPrice: Math.max(0, (parseFloat(s.totalPrice) || 0) - priceToRevert),
           };
         });
 
         const remainingPurchases = supplyPurchases.filter((p) => p.id !== rec.id);
-        const recalculatedPurchases = recalculatePurchaseTrends(remainingPurchases);
+        const recalculatedPurchases =
+          recalculatePurchaseTrends(remainingPurchases);
 
         setSupplies(updatedSupplies);
         setProducts(syncProductsWithSharedSupplies(products, updatedSupplies));
@@ -1382,7 +1646,8 @@ export default function App() {
     }
 
     const editedSaleTotal = cleanedItems.reduce(
-      (sum, it) => sum + (parseFloat(it.price) || 0) * (parseInt(it.qty, 10) || 0),
+      (sum, it) =>
+        sum + (parseFloat(it.price) || 0) * (parseInt(it.qty, 10) || 0),
       0
     );
     const editedCashNum = parseFloat(editSaleCash) || 0;
@@ -1619,7 +1884,10 @@ export default function App() {
     const concept = editReinvConcept.trim();
     const amount = parseFloat(editReinvAmount);
     if (!concept || Number.isNaN(amount) || amount <= 0) {
-      showNotice("Ingresa un concepto válido y un monto mayor a $0.00.", "error");
+      showNotice(
+        "Ingresa un concepto válido y un monto mayor a $0.00.",
+        "error"
+      );
       return;
     }
 
@@ -1638,7 +1906,9 @@ export default function App() {
   const handleDeleteReinvestment = (reinvObj) => {
     setConfirmDialog({
       title: "Eliminar Reinversión / Gasto",
-      message: `¿Eliminar "${reinvObj.concept}" por $${Number(reinvObj.amount).toFixed(2)}?`,
+      message: `¿Eliminar "${reinvObj.concept}" por $${Number(
+        reinvObj.amount
+      ).toFixed(2)}?`,
       onConfirm: () => {
         setFinancial((prev) => ({
           ...prev,
@@ -1738,7 +2008,9 @@ export default function App() {
   const handleDeleteDebt = (debtObj) => {
     setConfirmDialog({
       title: "Eliminar Pago / Deuda",
-      message: `¿Eliminar "${debtObj.concept}" (${debtObj.type || "Otro"}) de Otros Pagos Programados y Deudas?`,
+      message: `¿Eliminar "${debtObj.concept}" (${
+        debtObj.type || "Otro"
+      }) de Otros Pagos Programados y Deudas?`,
       onConfirm: () => {
         setFinancial((prev) => ({
           ...prev,
@@ -1767,17 +2039,22 @@ export default function App() {
         const summaryParts = [];
 
         if (workbook.Sheets["Inventario"]) {
-          const invRows = XLSX.utils.sheet_to_json(workbook.Sheets["Inventario"]);
+          const invRows = XLSX.utils.sheet_to_json(
+            workbook.Sheets["Inventario"]
+          );
           if (invRows.length > 0) {
             nextSupplies = invRows.map((row, idx) => ({
               id: `sup-imp-${Date.now()}-${idx}`,
-              name: String(row["Detalle"] || row["Insumo"] || `Insumo ${idx + 1}`),
+              name: String(
+                row["Detalle"] || row["Insumo"] || `Insumo ${idx + 1}`
+              ),
               type: String(row["Tipo"] || "General"),
               unitsBought: parseFloat(row["Unidades compradas"]) || 1,
               qtyPerUnit: parseFloat(row["Trae por unidad"]) || 1,
               unitPrice: parseFloat(row["Precio por unidad ($)"]) || 0,
               totalPrice: parseFloat(row["Precio total ($)"]) || 0,
-              stock: parseFloat(row["Total disponible"] ?? row["Stock"]) || 0,
+              stock:
+                parseFloat(row["Total disponible"] ?? row["Stock"]) || 0,
             }));
             setSupplies(nextSupplies);
             summaryParts.push(`${nextSupplies.length} insumos`);
@@ -1795,7 +2072,9 @@ export default function App() {
               stock: parseInt(row["Stock"], 10) || 0,
               recipe: [],
             }));
-            setProducts(syncProductsWithSharedSupplies(nextProducts, nextSupplies));
+            setProducts(
+              syncProductsWithSharedSupplies(nextProducts, nextSupplies)
+            );
             summaryParts.push(`${nextProducts.length} productos`);
           }
         }
@@ -1840,7 +2119,6 @@ export default function App() {
     reader.readAsArrayBuffer(file);
   };
 
-  // --- EXPORTAR EXCEL CON INVERSIÓN, GANANCIAS Y TENDENCIA ---
   const exportToExcel = async () => {
     try {
       const XLSX = await loadXlsxLibrary();
@@ -2011,7 +2289,10 @@ export default function App() {
   };
 
   // --- CÁLCULOS FINANCIEROS EN TIEMPO REAL ---
-  const totalSold = sales.reduce((sum, s) => sum + (parseFloat(s.total) || 0), 0);
+  const totalSold = sales.reduce(
+    (sum, s) => sum + (parseFloat(s.total) || 0),
+    0
+  );
   const totalCashSales = sales
     .filter((s) => s.paymentMethod === "Efectivo")
     .reduce((sum, s) => sum + (parseFloat(s.total) || 0), 0);
@@ -2052,7 +2333,6 @@ export default function App() {
   const totalPendingDebtsAndSalaries =
     totalPendingSalaries + totalPendingDebts;
 
-  // Resultado Neto Meta = Total Vendido - Deudas Pendientes - Reinversión - Pagos Realizados
   const netTowardGoal =
     totalSold -
     totalPendingDebtsAndSalaries -
@@ -2064,7 +2344,6 @@ export default function App() {
   const goalPctRaw = (netTowardGoal / goalAmountNum) * 100;
   const goalPct = Math.min(100, Math.max(0, goalPctRaw));
 
-  // Flujo de Caja en Efectivo y Saldo Disponible
   const netCashInBox = totalCashSales - totalReinvestments - totalPaymentsMade;
   const totalAvailableBalance = Math.max(
     0,
@@ -2123,7 +2402,6 @@ export default function App() {
     return matchesCat && matchesSearch;
   });
 
-  // Preview de compra en modal Registrar Insumo
   const previewUnits = Math.max(0, parseFloat(newSupplyUnitsBought) || 0);
   const previewQtyPerUnit = Math.max(1, parseFloat(newSupplyQtyPerUnit) || 1);
   const previewUnitPrice = Math.max(0, parseFloat(newSupplyUnitPrice) || 0);
@@ -2150,9 +2428,24 @@ export default function App() {
               🍧
             </div>
             <div>
-              <h1 className="text-base sm:text-lg font-extrabold tracking-tight leading-tight">
-                Minutas el Chele
-              </h1>
+              <div className="flex items-center gap-2">
+                <h1 className="text-base sm:text-lg font-extrabold tracking-tight leading-tight">
+                  Minutas el Chele
+                </h1>
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                    syncStatus === "Sincronizado" ||
+                    syncStatus === "Actualizado"
+                      ? "bg-emerald-950 text-emerald-300 border border-emerald-700"
+                      : syncStatus === "Guardando..." ||
+                        syncStatus === "Conectando..."
+                      ? "bg-amber-950 text-amber-300 border border-amber-700"
+                      : "bg-slate-800 text-slate-300 border border-slate-700"
+                  }`}
+                >
+                  {syncStatus}
+                </span>
+              </div>
               <p className="text-[11px] text-slate-400">
                 POS, Control de Inventario e Insumos y Panel Financiero
               </p>
@@ -2328,7 +2621,9 @@ export default function App() {
 
               <div
                 className={`grid grid-cols-1 sm:grid-cols-2 ${
-                  cart.length > 0 ? "xl:grid-cols-3" : "md:grid-cols-3 xl:grid-cols-4"
+                  cart.length > 0
+                    ? "xl:grid-cols-3"
+                    : "md:grid-cols-3 xl:grid-cols-4"
                 } gap-3.5`}
               >
                 {filteredProducts.map((prod) => {
@@ -2629,7 +2924,9 @@ export default function App() {
                         type="button"
                         onClick={() => {
                           setPaymentMethod("Efectivo");
-                          const next = ((parseFloat(cashReceived) || 0) + bill).toFixed(2);
+                          const next = (
+                            (parseFloat(cashReceived) || 0) + bill
+                          ).toFixed(2);
                           setCashReceived(next);
                           setKeypadBuffer(next);
                         }}
@@ -2654,11 +2951,10 @@ export default function App() {
         )}
 
         {/* ============================================================
-            PESTAÑA 2: INVENTARIO (SIN DATOS FINANCIEROS EN INSUMOS)
+            PESTAÑA 2: INVENTARIO
             ============================================================ */}
         {activeTab === "inventario" && (
           <div className="space-y-6">
-            {/* APROBACIÓN DE ACTUALIZACIONES PENDIENTES (SOLO DUEÑO) */}
             {pendingInvUpdates.length > 0 && (
               <div className="bg-amber-50 border border-amber-300 rounded-2xl p-4 space-y-3">
                 <div className="flex items-center justify-between">
@@ -2734,7 +3030,7 @@ export default function App() {
               </div>
             )}
 
-            {/* SECCIÓN 1: MATERIALES E INSUMOS (CON BOTÓN DESPLEGABLE) */}
+            {/* SECCIÓN 1: MATERIALES E INSUMOS */}
             <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
               <div className="p-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-3">
@@ -2870,7 +3166,6 @@ export default function App() {
 
             {/* SECCIÓN 2: PRODUCTOS DEL MENÚ Y RECETAS DE INSUMOS */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-              {/* Formulario Agregar Producto */}
               <form
                 onSubmit={handleCreateProduct}
                 className="lg:col-span-5 bg-white rounded-2xl shadow-sm border border-slate-200 p-4 space-y-3"
@@ -2936,7 +3231,6 @@ export default function App() {
                   </div>
                 </div>
 
-                {/* Vincular insumos que descuenta automáticamente */}
                 <div className="pt-2 border-t border-slate-100 space-y-2">
                   <label className="block text-xs font-bold text-slate-700">
                     Insumos que descuenta al venderse:
@@ -3006,7 +3300,6 @@ export default function App() {
                 </button>
               </form>
 
-              {/* Tabla de Productos del Menú */}
               <div className="lg:col-span-7 bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
                 <div className="p-4 border-b border-slate-200">
                   <h3 className="font-extrabold text-sm text-slate-900">
@@ -3232,11 +3525,10 @@ export default function App() {
         )}
 
         {/* ============================================================
-            PESTAÑA 4: FINANCIERO (PROTEGIDA CON CONTRASEÑA DEL DUEÑO)
+            PESTAÑA 4: FINANCIERO
             ============================================================ */}
         {activeTab === "financiero" && isOwnerUnlocked && (
           <div className="space-y-6">
-            {/* BANNER META GENERAL DEL NEGOCIO (DISEÑO AZUL PROFUNDO) */}
             <div className="rounded-3xl bg-[#18318c] text-white p-6 shadow-lg space-y-5">
               <div className="flex flex-wrap items-start justify-between gap-4">
                 <div className="flex items-start gap-3">
@@ -3248,12 +3540,12 @@ export default function App() {
                       Meta General del Negocio
                     </h2>
                     <p className="text-xs text-blue-200 mt-0.5">
-                      Resultado neto tras restar deudas, reinversiones y pagos en general
+                      Resultado neto tras restar deudas, reinversiones y pagos
+                      en general
                     </p>
                   </div>
                 </div>
 
-                {/* Caja editable de Objetivo Meta ($) */}
                 <form
                   onSubmit={handleUpdateGoal}
                   className="bg-[#12256e] border border-blue-400/25 rounded-2xl px-4 py-2.5 flex items-center gap-3"
@@ -3286,7 +3578,6 @@ export default function App() {
                 </form>
               </div>
 
-              {/* 5 Tarjetas de Fórmula de Meta */}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
                 <div className="rounded-2xl bg-[#274099] border border-blue-400/20 p-4">
                   <span className="block text-xs text-blue-200 font-medium">
@@ -3343,7 +3634,6 @@ export default function App() {
                 </div>
               </div>
 
-              {/* Barra de Progreso hacia la Meta */}
               <div className="space-y-1.5 pt-1">
                 <div className="flex items-center justify-between text-xs text-blue-100 font-medium">
                   <span>Progreso hacia ${goalAmountNum.toFixed(2)}</span>
@@ -3358,7 +3648,6 @@ export default function App() {
               </div>
             </div>
 
-            {/* 4 TARJETAS BLANCAS DE FLUJO DE CAJA Y SALDO DISPONIBLE */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
                 <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
@@ -3416,7 +3705,7 @@ export default function App() {
               </div>
             </div>
 
-            {/* PANEL: PAGOS PROGRAMADOS PENDIENTES (SALARIOS Y COMPROMISOS) */}
+            {/* PAGOS PROGRAMADOS PENDIENTES */}
             <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
               <div className="p-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-2.5">
@@ -3428,7 +3717,8 @@ export default function App() {
                       Pagos Programados Pendientes (Salarios y Compromisos)
                     </h3>
                     <p className="text-xs text-slate-500">
-                      Vista consolidada de salarios y compromisos pendientes que restan de la meta
+                      Vista consolidada de salarios y compromisos pendientes que
+                      restan de la meta
                     </p>
                   </div>
                 </div>
@@ -3458,7 +3748,10 @@ export default function App() {
                     </thead>
                     <tbody className="divide-y divide-slate-100">
                       {pendingScheduledPayments.map((item) => (
-                        <tr key={`${item.kind}-${item.id}`} className="hover:bg-slate-50">
+                        <tr
+                          key={`${item.kind}-${item.id}`}
+                          className="hover:bg-slate-50"
+                        >
                           <td className="py-2.5 px-4">
                             <span
                               className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
@@ -3522,12 +3815,13 @@ export default function App() {
                   </button>
                   <div>
                     <h2 className="font-extrabold text-base text-slate-900">
-                      Materiales e Insumos (Costos y Compras) ({supplies.length})
+                      Materiales e Insumos (Costos y Compras) (
+                      {supplies.length})
                     </h2>
                     <p className="text-xs text-slate-500">
-                      Desglose financiero de inversión por insumo (Total invertido: $
-                      {totalInvestedInSupplies.toFixed(2)} · Margen bruto vs insumos: $
-                      {grossProfitVsSupplies.toFixed(2)})
+                      Desglose financiero de inversión por insumo (Total
+                      invertido: ${totalInvestedInSupplies.toFixed(2)} · Margen
+                      bruto vs insumos: ${grossProfitVsSupplies.toFixed(2)})
                     </p>
                   </div>
                 </div>
@@ -3566,11 +3860,15 @@ export default function App() {
                       <tr>
                         <th className="py-3 px-4">Insumo</th>
                         <th className="py-3 px-3">Tipo</th>
-                        <th className="py-3 px-3 text-right">Unid. Compradas</th>
+                        <th className="py-3 px-3 text-right">
+                          Unid. Compradas
+                        </th>
                         <th className="py-3 px-3 text-right">Trae / Unid.</th>
                         <th className="py-3 px-3 text-right">Precio / Unid.</th>
                         <th className="py-3 px-3 text-right">Costo / Pieza</th>
-                        <th className="py-3 px-3 text-right">Inversión Total</th>
+                        <th className="py-3 px-3 text-right">
+                          Inversión Total
+                        </th>
                         <th className="py-3 px-4 text-right">Acciones</th>
                       </tr>
                     </thead>
@@ -3615,7 +3913,7 @@ export default function App() {
                                 type="button"
                                 onClick={() => openEditSupplyModal(s)}
                                 className="p-1.5 rounded-lg text-slate-600 hover:bg-slate-200"
-                                title="Editar insumo (nombre, categoría y stock en inventario)"
+                                title="Editar insumo"
                               >
                                 <Pencil size={13} />
                               </button>
@@ -3636,7 +3934,6 @@ export default function App() {
                 </div>
               )}
 
-              {/* HISTORIAL DE COMPRAS DE INSUMOS Y TENDENCIA DE PRECIOS (DESPLEGABLE) */}
               {supplyPurchases.length > 0 && (
                 <div className="p-4 bg-slate-50 border-t border-slate-200 space-y-2">
                   <div className="flex items-center justify-between gap-2">
@@ -3696,7 +3993,9 @@ export default function App() {
                               )}
                               {rec.priceTrend}
                               {rec.pricePctChange !== 0 &&
-                                ` (${rec.pricePctChange > 0 ? "+" : ""}${rec.pricePctChange.toFixed(1)}%)`}
+                                ` (${
+                                  rec.pricePctChange > 0 ? "+" : ""
+                                }${rec.pricePctChange.toFixed(1)}%)`}
                             </span>
 
                             <button
@@ -3726,7 +4025,6 @@ export default function App() {
 
             {/* GRID INFERIOR: REINVERSIÓN + SALARIOS Y COMPROMISOS */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-              {/* Reinversiones y Gastos Operativos (Editable y Eliminable) */}
               <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3">
                 <div className="flex items-center justify-between">
                   <h3 className="font-extrabold text-sm text-slate-900">
@@ -3793,7 +4091,9 @@ export default function App() {
                               type="text"
                               required
                               value={editReinvConcept}
-                              onChange={(e) => setEditReinvConcept(e.target.value)}
+                              onChange={(e) =>
+                                setEditReinvConcept(e.target.value)
+                              }
                               className="sm:col-span-6 px-2.5 py-1 text-xs border border-slate-300 rounded-lg bg-white"
                             />
                             <input
@@ -3808,7 +4108,9 @@ export default function App() {
                               min="0.01"
                               required
                               value={editReinvAmount}
-                              onChange={(e) => setEditReinvAmount(e.target.value)}
+                              onChange={(e) =>
+                                setEditReinvAmount(e.target.value)
+                              }
                               className="sm:col-span-3 px-2 py-1 text-xs border border-slate-300 rounded-lg bg-white"
                             />
                           </div>
@@ -3869,9 +4171,7 @@ export default function App() {
                 </div>
               </div>
 
-              {/* Salarios de Empleados + Otros Pagos Programados */}
               <div className="space-y-5">
-                {/* Salarios de Empleados (sin nombres predefinidos) */}
                 <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3">
                   <h3 className="font-extrabold text-sm text-slate-900 flex items-center gap-1.5">
                     <Users size={16} className="text-amber-600" />
@@ -3965,7 +4265,6 @@ export default function App() {
                   )}
                 </div>
 
-                {/* Otros Pagos Programados y Deudas */}
                 <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3">
                   <h3 className="font-extrabold text-sm text-slate-900 flex items-center gap-1.5">
                     <Calendar size={16} className="text-amber-600" />
@@ -4130,7 +4429,7 @@ export default function App() {
         </div>
       )}
 
-      {/* MODAL PARA REGISTRAR INSUMO / COMPRA (SIEMPRE PROTEGIDO CON CONTRASEÑA) */}
+      {/* MODAL PARA REGISTRAR INSUMO / COMPRA */}
       {supplyModalOpen && (
         <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-md w-full p-6 space-y-4">
@@ -4147,7 +4446,10 @@ export default function App() {
               </button>
             </div>
 
-            <form onSubmit={handleSaveSupplyPurchase} className="space-y-3 text-xs">
+            <form
+              onSubmit={handleSaveSupplyPurchase}
+              className="space-y-3 text-xs"
+            >
               <div>
                 <label className="block font-bold text-slate-700 mb-1">
                   Seleccionar Insumo Existente o Nuevo
@@ -4316,7 +4618,10 @@ export default function App() {
               </button>
             </div>
 
-            <form onSubmit={handleSaveEditedPurchase} className="space-y-3 text-xs">
+            <form
+              onSubmit={handleSaveEditedPurchase}
+              className="space-y-3 text-xs"
+            >
               <div className="grid grid-cols-3 gap-2">
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">
@@ -4378,8 +4683,8 @@ export default function App() {
                 <span>
                   Nuevo total piezas:{" "}
                   <strong>
-                    {(Math.max(0, parseFloat(editPurUnitsBought) || 0) *
-                      Math.max(1, parseFloat(editPurQtyPerUnit) || 1))}{" "}
+                    {Math.max(0, parseFloat(editPurUnitsBought) || 0) *
+                      Math.max(1, parseFloat(editPurQtyPerUnit) || 1)}{" "}
                     uds
                   </strong>
                 </span>
@@ -4394,10 +4699,6 @@ export default function App() {
                   </strong>
                 </span>
               </div>
-
-              <p className="text-[11px] text-slate-500">
-                Al guardar, la diferencia de unidades y costo se ajustará automáticamente en el inventario físico, productos vinculados y tendencia de precios.
-              </p>
 
               <div className="flex justify-end gap-2 pt-2">
                 <button
@@ -4436,7 +4737,10 @@ export default function App() {
               </button>
             </div>
 
-            <form onSubmit={handleSaveEditedSupply} className="space-y-3 text-xs">
+            <form
+              onSubmit={handleSaveEditedSupply}
+              className="space-y-3 text-xs"
+            >
               <div>
                 <label className="block font-bold text-slate-700 mb-1">
                   Concepto / Nombre del Insumo
@@ -4481,10 +4785,6 @@ export default function App() {
                   />
                 </div>
               </div>
-
-              <p className="text-[11px] text-slate-500 bg-slate-50 p-2.5 rounded-xl border border-slate-200">
-                Al guardar, esta existencia física se actualizará automáticamente en todos los sabores y productos vinculados (stock compartido).
-              </p>
 
               <div className="flex justify-end gap-2 pt-2">
                 <button
@@ -4825,7 +5125,10 @@ export default function App() {
               </button>
             </div>
 
-            <form onSubmit={handleSaveEditedSale} className="space-y-3 text-xs">
+            <form
+              onSubmit={handleSaveEditedSale}
+              className="space-y-3 text-xs"
+            >
               <div className="space-y-2 max-h-48 overflow-y-auto">
                 {editSaleItems.map((it, idx) => (
                   <div
@@ -4840,7 +5143,10 @@ export default function App() {
                       min="0"
                       value={it.qty}
                       onChange={(e) => {
-                        const val = Math.max(0, parseInt(e.target.value, 10) || 0);
+                        const val = Math.max(
+                          0,
+                          parseInt(e.target.value, 10) || 0
+                        );
                         setEditSaleItems((prev) =>
                           prev.map((row, i) =>
                             i === idx ? { ...row, qty: val } : row
