@@ -304,6 +304,16 @@ function computeSupplyPurchaseMetrics(sup) {
   };
 }
 
+function getClosureRealSold(closure) {
+  const cajaVal = parseFloat(closure?.countedCash);
+  const openVal = parseFloat(closure?.openingCash) || 0;
+  if (!Number.isNaN(cajaVal)) {
+    return Math.max(0, cajaVal - openVal);
+  }
+  const soldVal = parseFloat(closure?.totalSold) || 0;
+  return Math.max(0, soldVal - openVal);
+}
+
 function syncProductsWithSharedSupplies(productList, supplyList) {
   return productList.map((prod) => {
     const recipe = Array.isArray(prod.recipe) ? prod.recipe : [];
@@ -423,7 +433,7 @@ export default function App() {
   const [lastClosureInfo, setLastClosureInfo] = useState(null);
   const [financial, setFinancial] = useState(INITIAL_FINANCIAL);
 
-  // Cierre de Caja Modal
+  // Cierre de Caja Modal (Crear)
   const [cashClosureModalOpen, setCashClosureModalOpen] = useState(false);
   const [closureDate, setClosureDate] = useState(() =>
     new Date().toISOString().slice(0, 10)
@@ -431,6 +441,16 @@ export default function App() {
   const [openingCashInput, setOpeningCashInput] = useState("0");
   const [countedCashInput, setCountedCashInput] = useState("");
   const [closureNoteInput, setClosureNoteInput] = useState("");
+
+  // Cierre de Caja Modal (Editar cierre existente)
+  const [editingClosure, setEditingClosure] = useState(null);
+  const [editClosureDate, setEditClosureDate] = useState("");
+  const [editClosureTotalSold, setEditClosureTotalSold] = useState("0");
+  const [editClosureCashSold, setEditClosureCashSold] = useState("0");
+  const [editClosureNonCashSold, setEditClosureNonCashSold] = useState("0");
+  const [editClosureOpeningCash, setEditClosureOpeningCash] = useState("0");
+  const [editClosureCountedCash, setEditClosureCountedCash] = useState("0");
+  const [editClosureNote, setEditClosureNote] = useState("");
 
   // POS / Carrito
   const [searchTerm, setSearchTerm] = useState("");
@@ -1056,7 +1076,7 @@ export default function App() {
     });
   };
 
-  // --- CIERRE DE CAJA DIARIO ---
+  // --- CIERRE DE CAJA DIARIO (CREAR Y EDITAR) ---
   const openCashClosureModal = () => {
     const todayIso = new Date().toISOString().slice(0, 10);
     setClosureDate(todayIso);
@@ -1135,7 +1155,7 @@ export default function App() {
     setLastClosureInfo({
       date: closureRecord.date,
       recordedAt: closureRecord.recordedAt,
-      totalSold: closureRecord.totalSold,
+      totalSold: getClosureRealSold(closureRecord),
       countedCash: closureRecord.countedCash,
       difference: closureRecord.difference,
     });
@@ -1145,6 +1165,67 @@ export default function App() {
       "Cierre de caja guardado. Recuerda realizar el inventario en la pestaña Inventario.",
       "success"
     );
+  };
+
+  const openEditClosureModal = (closureObj) => {
+    setEditingClosure(closureObj);
+    setEditClosureDate(closureObj.date || new Date().toISOString().slice(0, 10));
+    setEditClosureTotalSold(String(Number(closureObj.totalSold || 0).toFixed(2)));
+    setEditClosureCashSold(String(Number(closureObj.cashSold || 0).toFixed(2)));
+    setEditClosureNonCashSold(
+      String(Number(closureObj.nonCashSold || 0).toFixed(2))
+    );
+    setEditClosureOpeningCash(
+      String(Number(closureObj.openingCash || 0).toFixed(2))
+    );
+    setEditClosureCountedCash(
+      String(Number(closureObj.countedCash || 0).toFixed(2))
+    );
+    setEditClosureNote(closureObj.note || "");
+  };
+
+  const handleSaveEditedClosure = (e) => {
+    e.preventDefault();
+    if (!editingClosure) return;
+
+    const totalSoldVal = Math.max(0, parseFloat(editClosureTotalSold) || 0);
+    const cashSoldVal = Math.max(0, parseFloat(editClosureCashSold) || 0);
+    const nonCashSoldVal = Math.max(0, parseFloat(editClosureNonCashSold) || 0);
+    const openingVal = Math.max(0, parseFloat(editClosureOpeningCash) || 0);
+    const countedVal = Math.max(0, parseFloat(editClosureCountedCash) || 0);
+
+    const expectedVal = openingVal + cashSoldVal;
+    const diffVal = countedVal - expectedVal;
+
+    const updatedClosure = {
+      ...editingClosure,
+      date: editClosureDate || editingClosure.date,
+      totalSold: totalSoldVal,
+      cashSold: cashSoldVal,
+      nonCashSold: nonCashSoldVal,
+      openingCash: openingVal,
+      expectedCash: expectedVal,
+      countedCash: countedVal,
+      difference: diffVal,
+      note: editClosureNote.trim(),
+    };
+
+    const nextClosures = cashClosures.map((c) =>
+      c.id === editingClosure.id ? updatedClosure : c
+    );
+
+    setCashClosures(nextClosures);
+    if (lastClosureInfo && lastClosureInfo.date === editingClosure.date) {
+      setLastClosureInfo({
+        ...lastClosureInfo,
+        date: updatedClosure.date,
+        totalSold: getClosureRealSold(updatedClosure),
+        countedCash: updatedClosure.countedCash,
+        difference: updatedClosure.difference,
+      });
+    }
+    setEditingClosure(null);
+    showNotice("Cierre de caja actualizado y resumen recalculado.", "success");
   };
 
   // --- GESTIÓN DE PRODUCTOS E INSUMOS ---
@@ -2555,7 +2636,7 @@ export default function App() {
         wb,
         XLSX.utils.json_to_sheet([
           {
-            Concepto: "Ganancia (Ventas Acumuladas)",
+            Concepto: "Ganancia (Ventas Reales Acumuladas)",
             Monto_USD: Number(accumulatedSalesGain.toFixed(2)),
           },
           {
@@ -2585,7 +2666,7 @@ export default function App() {
             Fecha: c.date,
             Hora: c.recordedAt,
             Ventas_Registradas: c.salesCount,
-            Total_Vendido: Number((c.totalSold || 0).toFixed(2)),
+            Vendido_Real_Neto: Number(getClosureRealSold(c).toFixed(2)),
             Efectivo_Vendido: Number((c.cashSold || 0).toFixed(2)),
             Tarjeta_Transferencia: Number((c.nonCashSold || 0).toFixed(2)),
             Fondo_Inicial: Number((c.openingCash || 0).toFixed(2)),
@@ -2671,18 +2752,14 @@ export default function App() {
     0
   );
 
-  // Calcula ventas reales acumuladas a partir de cierres de caja (descontando fondo inicial si aplica) o ventas del POS
-  const closuresRealSoldSum = cashClosures.reduce((sum, c) => {
-    const soldVal = parseFloat(c.totalSold) || 0;
-    const cajaVal = parseFloat(c.countedCash) || 0;
-    const openVal = parseFloat(c.openingCash) || 0;
-    const baseAmount = soldVal > 0 ? soldVal : cajaVal;
-    const netAmount = openVal > 0 && cajaVal >= openVal ? baseAmount - openVal : baseAmount;
-    return sum + Math.max(0, netAmount);
-  }, 0);
+  // Lo vendido real de cada cierre = Dinero Real en Caja ($) - Fondo Inicial Caja ($)
+  const closuresRealSoldSum = cashClosures.reduce(
+    (sum, c) => sum + getClosureRealSold(c),
+    0
+  );
 
   const accumulatedSalesGain =
-    closuresRealSoldSum > 0 ? closuresRealSoldSum : totalSold;
+    cashClosures.length > 0 ? closuresRealSoldSum : totalSold;
 
   const totalInvestedInSupplies = supplies.reduce((sum, s) => {
     const m = computeSupplyPurchaseMetrics(s);
@@ -2694,11 +2771,9 @@ export default function App() {
     0
   );
 
-  // Reinversión registrada (si hay reinversiones manuales usa esas; si no, usa inversión en insumos)
   const totalReinvestmentValue =
     totalReinvestments > 0 ? totalReinvestments : totalInvestedInSupplies;
 
-  // Real ganado a la fecha = Ganancia acumulada - Reinversión
   const realEarnedToDate = accumulatedSalesGain - totalReinvestmentValue;
 
   const totalPendingSalaries = financial.employees
@@ -2711,7 +2786,6 @@ export default function App() {
 
   const totalPendingDebtsAndSalaries = totalPendingSalaries + totalPendingDebts;
 
-  // Valor real en cuenta = Real ganado - Deudas pendientes
   const realAccountValue = realEarnedToDate - totalPendingDebtsAndSalaries;
 
   const availableProductCategories = Array.from(
@@ -3317,7 +3391,7 @@ export default function App() {
                     </h3>
                     <p className="text-xs text-red-800 mt-0.5">
                       {lastClosureInfo
-                        ? `Último cierre (${lastClosureInfo.date} · ${lastClosureInfo.recordedAt}): Vendido $${Number(
+                        ? `Último cierre (${lastClosureInfo.date} · ${lastClosureInfo.recordedAt}): Vendido real $${Number(
                             lastClosureInfo.totalSold
                           ).toFixed(2)} vs. Caja $${Number(
                             lastClosureInfo.countedCash
@@ -3928,7 +4002,7 @@ export default function App() {
         )}
 
         {/* ============================================================
-            PESTAÑA 4: FINANCIERO (SOLO LOS 5 BLOQUES PEDIDOS + CIERRES DE CAJA)
+            PESTAÑA 4: FINANCIERO (SOLO LOS 5 BLOQUES PEDIDOS + CIERRES DE CAJA EDITABLES)
             ============================================================ */}
         {activeTab === "financiero" && isOwnerUnlocked && (
           <div className="space-y-6">
@@ -3940,8 +4014,8 @@ export default function App() {
                     Resumen Real de Ganancias, Reinversión, Pagos y Deudas
                   </h2>
                   <p className="text-xs text-slate-500">
-                    Ganancia acumulada, reinversión, real ganado, deudas
-                    pendientes y valor real en cuenta
+                    Ganancia real (Caja − Fondo Inicial), reinversión, real
+                    ganado, deudas pendientes y valor real en cuenta
                   </p>
                 </div>
                 <span className="text-[11px] font-bold text-slate-500 bg-slate-100 px-3 py-1 rounded-full">
@@ -3951,7 +4025,7 @@ export default function App() {
 
               {/* LOS 5 BLOQUES */}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-                {/* 1. GANANCIA (VENTAS ACUMULADAS) */}
+                {/* 1. GANANCIA (VENTAS REALES ACUMULADAS) */}
                 <div className="rounded-2xl bg-emerald-50 border border-emerald-200 p-4">
                   <span className="block text-[11px] font-extrabold uppercase text-emerald-900">
                     Ganancia
@@ -3960,7 +4034,7 @@ export default function App() {
                     ${accumulatedSalesGain.toFixed(2)}
                   </span>
                   <span className="block text-[11px] text-emerald-800 mt-1">
-                    Ventas y cierres acumulados
+                    Ventas reales (sin fondo inicial)
                   </span>
                 </div>
 
@@ -4028,7 +4102,7 @@ export default function App() {
               </div>
             </div>
 
-            {/* CIERRES DE CAJA REGISTRADOS EN FINANCIERO */}
+            {/* CIERRES DE CAJA REGISTRADOS EN FINANCIERO (EDITABLES) */}
             <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
               <div className="p-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-3">
@@ -4051,8 +4125,8 @@ export default function App() {
                       </span>
                     </h3>
                     <p className="text-xs text-slate-500">
-                      Cuadre diario de lo vendido, efectivo en caja y
-                      diferencias
+                      Lo vendido real es Dinero Real en Caja − Fondo Inicial.
+                      Puedes editar cualquier cierre si hubo error.
                     </p>
                   </div>
                 </div>
@@ -4077,54 +4151,72 @@ export default function App() {
                       {cashClosures.map((c) => {
                         const cashVal = Number(c.cashSold || 0);
                         const nonCashVal = Number(c.nonCashSold || 0);
+                        const openVal = Number(c.openingCash || 0);
+                        const countedVal = Number(c.countedCash || 0);
+                        const realSoldVal = getClosureRealSold(c);
+
                         return (
                           <div
                             key={c.id}
                             className="py-2.5 flex flex-wrap items-center justify-between gap-2"
                           >
-                            <div>
-                              <span className="font-bold text-slate-900">
-                                {c.date} ({c.recordedAt})
-                              </span>
-                              <span className="text-slate-600 ml-2">
-                                · Vendido:{" "}
-                                <strong>
-                                  ${Number(c.totalSold).toFixed(2)}
-                                </strong>{" "}
-                                (Efectivo:{" "}
-                                <strong>${cashVal.toFixed(2)}</strong> ·
-                                Tarjeta/transferencia:{" "}
-                                <strong>${nonCashVal.toFixed(2)}</strong>) · En
-                                caja:{" "}
-                                <strong>
-                                  ${Number(c.countedCash).toFixed(2)}
-                                </strong>
-                              </span>
-                              {c.note && (
-                                <span className="text-slate-500 italic ml-2">
-                                  — "{c.note}"
+                            <div className="space-y-0.5">
+                              <div>
+                                <span className="font-bold text-slate-900">
+                                  {c.date} ({c.recordedAt})
                                 </span>
-                              )}
+                                <span className="text-slate-600 ml-2">
+                                  · Vendido real:{" "}
+                                  <strong className="text-emerald-700">
+                                    ${realSoldVal.toFixed(2)}
+                                  </strong>{" "}
+                                  (Efectivo:{" "}
+                                  <strong>${cashVal.toFixed(2)}</strong> ·
+                                  Tarjeta/transferencia:{" "}
+                                  <strong>${nonCashVal.toFixed(2)}</strong>) ·
+                                  En caja:{" "}
+                                  <strong>${countedVal.toFixed(2)}</strong> ·
+                                  Fondo inicial:{" "}
+                                  <strong>${openVal.toFixed(2)}</strong>
+                                </span>
+                                {c.note && (
+                                  <span className="text-slate-500 italic ml-2">
+                                    — "{c.note}"
+                                  </span>
+                                )}
+                              </div>
                             </div>
-                            <span
-                              className={`px-2.5 py-0.5 rounded-full font-extrabold text-[11px] ${
-                                Math.abs(c.difference || 0) < 0.005
-                                  ? "bg-emerald-100 text-emerald-800"
+
+                            <div className="flex items-center gap-2">
+                              <span
+                                className={`px-2.5 py-0.5 rounded-full font-extrabold text-[11px] ${
+                                  Math.abs(c.difference || 0) < 0.005
+                                    ? "bg-emerald-100 text-emerald-800"
+                                    : c.difference > 0
+                                    ? "bg-amber-100 text-amber-800"
+                                    : "bg-red-100 text-red-800"
+                                }`}
+                              >
+                                {Math.abs(c.difference || 0) < 0.005
+                                  ? "Cuadrado ($0.00)"
                                   : c.difference > 0
-                                  ? "bg-amber-100 text-amber-800"
-                                  : "bg-red-100 text-red-800"
-                              }`}
-                            >
-                              {Math.abs(c.difference || 0) < 0.005
-                                ? "Cuadrado ($0.00)"
-                                : c.difference > 0
-                                ? `Sobrante +$${Number(c.difference).toFixed(
-                                    2
-                                  )}`
-                                : `Faltante -$${Math.abs(c.difference).toFixed(
-                                    2
-                                  )}`}
-                            </span>
+                                  ? `Sobrante +$${Number(c.difference).toFixed(
+                                      2
+                                    )}`
+                                  : `Faltante -$${Math.abs(
+                                      c.difference
+                                    ).toFixed(2)}`}
+                              </span>
+
+                              <button
+                                type="button"
+                                onClick={() => openEditClosureModal(c)}
+                                className="p-1.5 rounded-lg text-slate-600 hover:bg-slate-200"
+                                title="Editar cierre de caja"
+                              >
+                                <Pencil size={13} />
+                              </button>
+                            </div>
                           </div>
                         );
                       })}
@@ -4669,7 +4761,7 @@ export default function App() {
         ))}
       </datalist>
 
-      {/* MODAL CIERRE DE CAJA DIARIO */}
+      {/* MODAL CIERRE DE CAJA DIARIO (NUEVO) */}
       {cashClosureModalOpen && (
         <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-md w-full p-6 space-y-4">
@@ -4761,6 +4853,14 @@ export default function App() {
               <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 space-y-1">
                 <div className="flex justify-between">
                   <span className="font-bold text-amber-950">
+                    Vendido Real (Caja − Fondo Inicial):
+                  </span>
+                  <strong className="text-emerald-700">
+                    ${Math.max(0, countedCashNum - openingCashNum).toFixed(2)}
+                  </strong>
+                </div>
+                <div className="flex justify-between">
+                  <span className="font-bold text-amber-950">
                     Efectivo Esperado en Caja:
                   </span>
                   <strong className="text-amber-950">
@@ -4812,6 +4912,163 @@ export default function App() {
                   className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold"
                 >
                   Guardar Cierre e Ir a Inventario
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL EDITAR CIERRE DE CAJA REGISTRADO */}
+      {editingClosure && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-md w-full p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div className="flex items-center gap-2">
+                <Pencil size={17} className="text-amber-600" />
+                <h3 className="font-extrabold text-base text-slate-900">
+                  Editar Cierre de Caja
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingClosure(null)}
+                className="text-slate-400 hover:text-slate-700"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <form
+              onSubmit={handleSaveEditedClosure}
+              className="space-y-3 text-xs"
+            >
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">
+                    Fecha
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={editClosureDate}
+                    onChange={(e) => setEditClosureDate(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">
+                    Fondo Inicial ($)
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    required
+                    value={editClosureOpeningCash}
+                    onChange={(e) => setEditClosureOpeningCash(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-xl font-bold"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">
+                    Dinero Real en Caja ($)
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    required
+                    value={editClosureCountedCash}
+                    onChange={(e) => setEditClosureCountedCash(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-xl font-extrabold"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">
+                    Vendido Registrado ($)
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    required
+                    value={editClosureTotalSold}
+                    onChange={(e) => setEditClosureTotalSold(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-xl font-bold"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">
+                    Efectivo ($)
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value={editClosureCashSold}
+                    onChange={(e) => setEditClosureCashSold(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">
+                    Tarjeta / Transferencia ($)
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value={editClosureNonCashSold}
+                    onChange={(e) => setEditClosureNonCashSold(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+                  />
+                </div>
+              </div>
+
+              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex justify-between text-xs">
+                <span>Vendido real (Caja − Fondo):</span>
+                <strong className="text-emerald-700">
+                  $
+                  {Math.max(
+                    0,
+                    (parseFloat(editClosureCountedCash) || 0) -
+                      (parseFloat(editClosureOpeningCash) || 0)
+                  ).toFixed(2)}
+                </strong>
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">
+                  Nota
+                </label>
+                <input
+                  type="text"
+                  value={editClosureNote}
+                  onChange={(e) => setEditClosureNote(e.target.value)}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingClosure(null)}
+                  className="px-4 py-2 rounded-xl border border-slate-300 font-semibold"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold"
+                >
+                  Guardar Cambios
                 </button>
               </div>
             </form>
