@@ -34,6 +34,8 @@ import {
   ChevronUp,
   Delete,
   Users,
+  Calculator,
+  AlertTriangle,
 } from "lucide-react";
 
 const XLSX_CDN_URL =
@@ -223,6 +225,56 @@ const INITIAL_FINANCIAL = {
   otherDebts: [],
 };
 
+function normalizeText(str = "") {
+  return String(str)
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .trim();
+}
+
+function findMatchingSupplyId(supplyList, prod, fallbackRole) {
+  if (!Array.isArray(supplyList) || supplyList.length === 0) return null;
+
+  if (fallbackRole === "vaso-minuta") {
+    const byId = supplyList.find((s) => s.id === "sup-vasos-minutas");
+    if (byId) return byId.id;
+    const byName = supplyList.find((s) => {
+      const n = normalizeText(s.name);
+      return n.includes("vaso") && n.includes("minuta");
+    });
+    if (byName) return byName.id;
+  }
+
+  if (fallbackRole === "vaso-licuado") {
+    const byId = supplyList.find((s) => s.id === "sup-vasos-licuados");
+    if (byId) return byId.id;
+    const byName = supplyList.find((s) => {
+      const n = normalizeText(s.name);
+      return n.includes("vaso") && n.includes("licuado");
+    });
+    if (byName) return byName.id;
+  }
+
+  if (fallbackRole === "bandeja") {
+    const byName = supplyList.find((s) =>
+      normalizeText(s.name).includes("bandeja")
+    );
+    if (byName) return byName.id;
+  }
+
+  const prodNorm = normalizeText(prod?.name || "");
+  if (prodNorm) {
+    const exactOrContains = supplyList.find((s) => {
+      const supNorm = normalizeText(s.name);
+      return supNorm === prodNorm || supNorm.includes(prodNorm) || prodNorm.includes(supNorm);
+    });
+    if (exactOrContains) return exactOrContains.id;
+  }
+
+  return null;
+}
+
 function computeSupplyPurchaseMetrics(sup) {
   const unitsBought = Math.max(0, parseFloat(sup.unitsBought) || 0);
   const qtyPerUnit = Math.max(1, parseFloat(sup.qtyPerUnit) || 1);
@@ -254,18 +306,68 @@ function syncProductsWithSharedSupplies(productList, supplyList) {
     const recipe = Array.isArray(prod.recipe) ? prod.recipe : [];
     if (recipe.length > 0) {
       let minPossible = Infinity;
+      let matchedAny = false;
       recipe.forEach((r) => {
         const sup = supplyList.find((s) => s.id === r.supplyId);
         const needed = Math.max(1, parseInt(r.qty, 10) || 1);
         if (sup) {
+          matchedAny = true;
           const possible = Math.floor((parseFloat(sup.stock) || 0) / needed);
           if (possible < minPossible) minPossible = possible;
         }
       });
-      if (minPossible !== Infinity) {
+      if (matchedAny && minPossible !== Infinity) {
         return { ...prod, stock: Math.max(0, minPossible) };
       }
     }
+
+    const pName = normalizeText(prod.name || "");
+    const pCat = normalizeText(prod.category || "");
+
+    if (pName.includes("ceviminuta") || pName.includes("bandeja")) {
+      const trayId = findMatchingSupplyId(supplyList, prod, "bandeja");
+      const traySup = supplyList.find((s) => s.id === trayId);
+      if (traySup) {
+        return {
+          ...prod,
+          stock: Math.max(0, Math.floor(parseFloat(traySup.stock) || 0)),
+        };
+      }
+    }
+
+    if (pCat.includes("minuta") || pName.includes("minuta")) {
+      const cupId = findMatchingSupplyId(supplyList, prod, "vaso-minuta");
+      const cupSup = supplyList.find((s) => s.id === cupId);
+      if (cupSup) {
+        return {
+          ...prod,
+          stock: Math.max(0, Math.floor(parseFloat(cupSup.stock) || 0)),
+        };
+      }
+    }
+
+    if (pCat.includes("licuado") || pName.includes("licuado")) {
+      const cupId = findMatchingSupplyId(supplyList, prod, "vaso-licuado");
+      const cupSup = supplyList.find((s) => s.id === cupId);
+      if (cupSup) {
+        return {
+          ...prod,
+          stock: Math.max(0, Math.floor(parseFloat(cupSup.stock) || 0)),
+        };
+      }
+    }
+
+    const directMatch = findMatchingSupplyId(supplyList, prod, null);
+    if (directMatch && (pCat.includes("bebida") || pCat.includes("extra"))) {
+      const sup = supplyList.find((s) => s.id === directMatch);
+      if (sup) {
+        return {
+          ...prod,
+          stock: Math.max(0, Math.floor(parseFloat(sup.stock) || 0)),
+        };
+      }
+    }
+
     return prod;
   });
 }
@@ -273,6 +375,18 @@ function syncProductsWithSharedSupplies(productList, supplyList) {
 function formatSaleTxId(sale, fallbackNum = 1) {
   if (sale.saleTxId) return sale.saleTxId;
   return `VTA-${String(fallbackNum).padStart(4, "0")}`;
+}
+
+function isTodayDateStr(dateStr = "") {
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const now = new Date();
+  const localeShort = now.toLocaleDateString("es-SV", { dateStyle: "short" });
+  const raw = String(dateStr || "");
+  return (
+    raw.includes(todayIso) ||
+    raw.startsWith(localeShort) ||
+    raw.includes(localeShort)
+  );
 }
 
 export default function App() {
@@ -293,14 +407,26 @@ export default function App() {
   const [finSuppliesCostsOpen, setFinSuppliesCostsOpen] = useState(false);
   const [finPurchaseHistoryOpen, setFinPurchaseHistoryOpen] = useState(false);
 
-  // Catálogo, Insumos, Ventas y Finanzas
+  // Catálogo, Insumos, Ventas, Cierres de Caja y Finanzas
   const [products, setProducts] = useState(INITIAL_PRODUCTS);
   const [supplies, setSupplies] = useState(INITIAL_SUPPLIES);
   const [sales, setSales] = useState([]);
   const [supplyPurchases, setSupplyPurchases] = useState([]);
   const [inventoryLogs, setInventoryLogs] = useState([]);
   const [pendingInvUpdates, setPendingInvUpdates] = useState([]);
+  const [cashClosures, setCashClosures] = useState([]);
+  const [needsInventoryCheck, setNeedsInventoryCheck] = useState(false);
+  const [lastClosureInfo, setLastClosureInfo] = useState(null);
   const [financial, setFinancial] = useState(INITIAL_FINANCIAL);
+
+  // Cierre de Caja Modal
+  const [cashClosureModalOpen, setCashClosureModalOpen] = useState(false);
+  const [closureDate, setClosureDate] = useState(() =>
+    new Date().toISOString().slice(0, 10)
+  );
+  const [openingCashInput, setOpeningCashInput] = useState("0");
+  const [countedCashInput, setCountedCashInput] = useState("");
+  const [closureNoteInput, setClosureNoteInput] = useState("");
 
   // POS / Carrito
   const [searchTerm, setSearchTerm] = useState("");
@@ -310,7 +436,7 @@ export default function App() {
   const [paymentMethod, setPaymentMethod] = useState("Efectivo");
   const [cashReceived, setCashReceived] = useState("");
   const [transactionCode, setTransactionCode] = useState("");
-  const [keypadMode, setKeypadMode] = useState("cash"); // "cash" | "qty"
+  const [keypadMode, setKeypadMode] = useState("cash");
   const [keypadBuffer, setKeypadBuffer] = useState("");
 
   // Seguridad / Contraseña del dueño
@@ -423,6 +549,19 @@ export default function App() {
     }, 4500);
   };
 
+  const buildSnapshot = (overrides = {}) => ({
+    products: overrides.products ?? products,
+    supplies: overrides.supplies ?? supplies,
+    sales: overrides.sales ?? sales,
+    supplyPurchases: overrides.supplyPurchases ?? supplyPurchases,
+    inventoryLogs: overrides.inventoryLogs ?? inventoryLogs,
+    pendingInvUpdates: overrides.pendingInvUpdates ?? pendingInvUpdates,
+    cashClosures: overrides.cashClosures ?? cashClosures,
+    needsInventoryCheck: overrides.needsInventoryCheck ?? needsInventoryCheck,
+    lastClosureInfo: overrides.lastClosureInfo ?? lastClosureInfo,
+    financial: overrides.financial ?? financial,
+  });
+
   const applySharedSnapshot = (payload) => {
     if (!payload || typeof payload !== "object") return;
     isApplyingRemoteRef.current = true;
@@ -443,6 +582,11 @@ export default function App() {
       const nextPendingInv = Array.isArray(payload.pendingInvUpdates)
         ? payload.pendingInvUpdates
         : [];
+      const nextCashClosures = Array.isArray(payload.cashClosures)
+        ? payload.cashClosures
+        : [];
+      const nextNeedsInvCheck = Boolean(payload.needsInventoryCheck);
+      const nextLastClosure = payload.lastClosureInfo || null;
       const nextFinancial =
         payload.financial && typeof payload.financial === "object"
           ? {
@@ -460,15 +604,20 @@ export default function App() {
             }
           : INITIAL_FINANCIAL;
 
-      lastRemoteSnapshotRef.current = JSON.stringify({
+      const normalized = {
         products: nextProducts,
         supplies: nextSupplies,
         sales: nextSales,
         supplyPurchases: nextPurchases,
         inventoryLogs: nextLogs,
         pendingInvUpdates: nextPendingInv,
+        cashClosures: nextCashClosures,
+        needsInventoryCheck: nextNeedsInvCheck,
+        lastClosureInfo: nextLastClosure,
         financial: nextFinancial,
-      });
+      };
+
+      lastRemoteSnapshotRef.current = JSON.stringify(normalized);
 
       setSupplies(nextSupplies);
       setProducts(nextProducts);
@@ -476,6 +625,9 @@ export default function App() {
       setSupplyPurchases(nextPurchases);
       setInventoryLogs(nextLogs);
       setPendingInvUpdates(nextPendingInv);
+      setCashClosures(nextCashClosures);
+      setNeedsInventoryCheck(nextNeedsInvCheck);
+      setLastClosureInfo(nextLastClosure);
       setFinancial(nextFinancial);
       setGoalInput(String(nextFinancial.goalAmount ?? 1500));
 
@@ -493,6 +645,18 @@ export default function App() {
           JSON.stringify(nextPendingInv)
         );
         localStorage.setItem(
+          "chele_v8_cash_closures",
+          JSON.stringify(nextCashClosures)
+        );
+        localStorage.setItem(
+          "chele_v8_needs_inv_check",
+          JSON.stringify(nextNeedsInvCheck)
+        );
+        localStorage.setItem(
+          "chele_v8_last_closure",
+          JSON.stringify(nextLastClosure)
+        );
+        localStorage.setItem(
           "chele_v8_financial",
           JSON.stringify(nextFinancial)
         );
@@ -506,7 +670,6 @@ export default function App() {
     }
   };
 
-  // Cargar caché local inicial y conectar con Supabase en tiempo real
   useEffect(() => {
     setIsMounted(true);
     loadXlsxLibrary().catch(() => {});
@@ -518,6 +681,9 @@ export default function App() {
       supplyPurchases: [],
       inventoryLogs: [],
       pendingInvUpdates: [],
+      cashClosures: [],
+      needsInventoryCheck: false,
+      lastClosureInfo: null,
       financial: INITIAL_FINANCIAL,
     };
 
@@ -528,6 +694,9 @@ export default function App() {
       const savedPurchases = localStorage.getItem("chele_v8_purchases");
       const savedLogs = localStorage.getItem("chele_v8_inv_logs");
       const savedPendingInv = localStorage.getItem("chele_v8_pending_inv");
+      const savedClosures = localStorage.getItem("chele_v8_cash_closures");
+      const savedNeedsInv = localStorage.getItem("chele_v8_needs_inv_check");
+      const savedLastClosure = localStorage.getItem("chele_v8_last_closure");
       const savedFinancial = localStorage.getItem("chele_v8_financial");
 
       const parsedSupplies = savedSupplies
@@ -542,6 +711,11 @@ export default function App() {
       const parsedPendingInv = savedPendingInv
         ? JSON.parse(savedPendingInv)
         : [];
+      const parsedClosures = savedClosures ? JSON.parse(savedClosures) : [];
+      const parsedNeedsInv = savedNeedsInv ? JSON.parse(savedNeedsInv) : false;
+      const parsedLastClosure = savedLastClosure
+        ? JSON.parse(savedLastClosure)
+        : null;
       const parsedFinancial = savedFinancial
         ? { ...INITIAL_FINANCIAL, ...JSON.parse(savedFinancial) }
         : INITIAL_FINANCIAL;
@@ -553,6 +727,9 @@ export default function App() {
         supplyPurchases: parsedPurchases,
         inventoryLogs: parsedLogs,
         pendingInvUpdates: parsedPendingInv,
+        cashClosures: parsedClosures,
+        needsInventoryCheck: Boolean(parsedNeedsInv),
+        lastClosureInfo: parsedLastClosure,
         financial: parsedFinancial,
       };
 
@@ -562,6 +739,9 @@ export default function App() {
       setSupplyPurchases(parsedPurchases);
       setInventoryLogs(parsedLogs);
       setPendingInvUpdates(parsedPendingInv);
+      setCashClosures(parsedClosures);
+      setNeedsInventoryCheck(Boolean(parsedNeedsInv));
+      setLastClosureInfo(parsedLastClosure);
       setFinancial(parsedFinancial);
       setGoalInput(String(parsedFinancial.goalAmount ?? 1500));
     } catch (e) {
@@ -597,7 +777,6 @@ export default function App() {
           applySharedSnapshot(data.data);
           setSyncStatus("Sincronizado");
         } else {
-          // Si la nube aún no tiene registro, sube el estado local inicial
           const { error: upsertErr } = await supabase.from("pos_state").upsert(
             {
               id: SHARED_STATE_ID,
@@ -652,19 +831,10 @@ export default function App() {
     };
   }, []);
 
-  // Guardar en localStorage y sincronizar automáticamente con Supabase al cambiar los datos
   useEffect(() => {
     if (!isMounted) return;
 
-    const snapshot = {
-      products,
-      supplies,
-      sales,
-      supplyPurchases,
-      inventoryLogs,
-      pendingInvUpdates,
-      financial,
-    };
+    const snapshot = buildSnapshot();
 
     try {
       localStorage.setItem("chele_v8_products", JSON.stringify(products));
@@ -675,6 +845,18 @@ export default function App() {
       localStorage.setItem(
         "chele_v8_pending_inv",
         JSON.stringify(pendingInvUpdates)
+      );
+      localStorage.setItem(
+        "chele_v8_cash_closures",
+        JSON.stringify(cashClosures)
+      );
+      localStorage.setItem(
+        "chele_v8_needs_inv_check",
+        JSON.stringify(needsInventoryCheck)
+      );
+      localStorage.setItem(
+        "chele_v8_last_closure",
+        JSON.stringify(lastClosureInfo)
       );
       localStorage.setItem("chele_v8_financial", JSON.stringify(financial));
     } catch (e) {
@@ -720,6 +902,9 @@ export default function App() {
     supplyPurchases,
     inventoryLogs,
     pendingInvUpdates,
+    cashClosures,
+    needsInventoryCheck,
+    lastClosureInfo,
     financial,
   ]);
 
@@ -760,38 +945,92 @@ export default function App() {
     }
   };
 
-  // --- CÁLCULOS DE IMPACTO EN INSUMOS ---
+  // --- CÁLCULOS DE IMPACTO EN INSUMOS AL VENDER ---
   const computeItemsSupplyImpact = (items, productList, multiplier = 1) => {
     const recipeDeltas = {};
-    let fallbackMinutas = 0;
-    let fallbackLicuados = 0;
 
     items.forEach((item) => {
-      const prod = productList.find((p) => p.id === item.id);
+      const prod = productList.find(
+        (p) => p.id === item.id || normalizeText(p.name) === normalizeText(item.name)
+      );
       const qty = parseInt(item.qty, 10) || 0;
-      if (!prod || qty <= 0) return;
+      if (qty <= 0) return;
 
-      if (Array.isArray(prod.recipe) && prod.recipe.length > 0) {
-        prod.recipe.forEach((r) => {
+      const explicitRecipe = Array.isArray(prod?.recipe) ? prod.recipe : [];
+      if (explicitRecipe.length > 0) {
+        explicitRecipe.forEach((r) => {
           const perUnit = Math.max(1, parseInt(r.qty, 10) || 1);
-          recipeDeltas[r.supplyId] =
-            (recipeDeltas[r.supplyId] || 0) + qty * perUnit * multiplier;
+          const resolvedId =
+            supplies.find((s) => s.id === r.supplyId)?.id ||
+            findMatchingSupplyId(supplies, { name: r.supplyId }, null) ||
+            r.supplyId;
+          recipeDeltas[resolvedId] =
+            (recipeDeltas[resolvedId] || 0) + qty * perUnit * multiplier;
         });
-      } else if (prod.category === "Minutas") {
-        fallbackMinutas += qty * multiplier;
-      } else if (prod.category === "Licuados") {
-        fallbackLicuados += qty * multiplier;
+        return;
+      }
+
+      const pName = normalizeText(prod?.name || item.name || "");
+      const pCat = normalizeText(prod?.category || "");
+
+      if (pName.includes("ceviminuta") || pName.includes("bandeja")) {
+        const trayId = findMatchingSupplyId(supplies, prod || item, "bandeja");
+        if (trayId) {
+          recipeDeltas[trayId] = (recipeDeltas[trayId] || 0) + qty * multiplier;
+        }
+        const spoonSup = supplies.find((s) =>
+          normalizeText(s.name).includes("cuchara")
+        );
+        if (spoonSup) {
+          recipeDeltas[spoonSup.id] =
+            (recipeDeltas[spoonSup.id] || 0) + qty * multiplier;
+        }
+        return;
+      }
+
+      if (pCat.includes("minuta") || pName.includes("minuta")) {
+        const cupId = findMatchingSupplyId(
+          supplies,
+          prod || item,
+          "vaso-minuta"
+        );
+        if (cupId) {
+          recipeDeltas[cupId] = (recipeDeltas[cupId] || 0) + qty * multiplier;
+        }
+        return;
+      }
+
+      if (pCat.includes("licuado") || pName.includes("licuado")) {
+        const cupId = findMatchingSupplyId(
+          supplies,
+          prod || item,
+          "vaso-licuado"
+        );
+        if (cupId) {
+          recipeDeltas[cupId] = (recipeDeltas[cupId] || 0) + qty * multiplier;
+        }
+        return;
+      }
+
+      const directMatchId = findMatchingSupplyId(supplies, prod || item, null);
+      if (directMatchId) {
+        recipeDeltas[directMatchId] =
+          (recipeDeltas[directMatchId] || 0) + qty * multiplier;
       }
     });
 
-    return { recipeDeltas, fallbackMinutas, fallbackLicuados };
+    return {
+      recipeDeltas,
+      fallbackMinutas: 0,
+      fallbackLicuados: 0,
+    };
   };
 
   const applyCombinedSupplyChanges = (
     supplyList,
     recipeDeltas,
-    fallbackMinutas,
-    fallbackLicuados
+    fallbackMinutas = 0,
+    fallbackLicuados = 0
   ) => {
     return supplyList.map((sup) => {
       let nextStock = parseFloat(sup.stock) || 0;
@@ -806,6 +1045,97 @@ export default function App() {
       }
       return { ...sup, stock: Math.max(0, nextStock) };
     });
+  };
+
+  // --- CIERRE DE CAJA DIARIO ---
+  const openCashClosureModal = () => {
+    const todayIso = new Date().toISOString().slice(0, 10);
+    setClosureDate(todayIso);
+    const prevClosure = cashClosures[0];
+    setOpeningCashInput(
+      prevClosure ? String(Number(prevClosure.countedCash || 0).toFixed(2)) : "0"
+    );
+    setCountedCashInput("");
+    setClosureNoteInput("");
+    setCashClosureModalOpen(true);
+  };
+
+  const salesForClosureDate = sales.filter((s) => {
+    if (!closureDate) return true;
+    const raw = String(s.date || "");
+    if (raw.includes(closureDate)) return true;
+    const parts = closureDate.split("-");
+    if (parts.length === 3) {
+      const yShort = parts[0].slice(2);
+      const mNoZero = String(Number(parts[1]));
+      const dNoZero = String(Number(parts[2]));
+      return (
+        raw.includes(`${dNoZero}/${mNoZero}/${yShort}`) ||
+        raw.includes(`${parts[2]}/${parts[1]}/${parts[0]}`)
+      );
+    }
+    return isTodayDateStr(raw);
+  });
+
+  const closureSalesSource =
+    salesForClosureDate.length > 0 ? salesForClosureDate : sales;
+
+  const closureTotalSold = closureSalesSource.reduce(
+    (sum, s) => sum + (parseFloat(s.total) || 0),
+    0
+  );
+  const closureCashSold = closureSalesSource
+    .filter((s) => s.paymentMethod === "Efectivo")
+    .reduce((sum, s) => sum + (parseFloat(s.total) || 0), 0);
+  const closureNonCashSold = closureSalesSource
+    .filter((s) => s.paymentMethod !== "Efectivo")
+    .reduce((sum, s) => sum + (parseFloat(s.total) || 0), 0);
+
+  const openingCashNum = Math.max(0, parseFloat(openingCashInput) || 0);
+  const expectedCashInBox = openingCashNum + closureCashSold;
+  const countedCashNum = Math.max(0, parseFloat(countedCashInput) || 0);
+  const cashDifference = countedCashNum - expectedCashInBox;
+
+  const handleSaveCashClosure = (e) => {
+    e.preventDefault();
+    if (countedCashInput === "" || Number.isNaN(parseFloat(countedCashInput))) {
+      showNotice("Ingresa cuánto dinero real quedó en caja.", "error");
+      return;
+    }
+
+    const closureRecord = {
+      id: `close-${Date.now()}`,
+      date: closureDate || new Date().toISOString().slice(0, 10),
+      recordedAt: new Date().toLocaleTimeString("es-SV", {
+        hour: "2-digit",
+        minute: "2-digit",
+      }),
+      salesCount: closureSalesSource.length,
+      totalSold: closureTotalSold,
+      cashSold: closureCashSold,
+      nonCashSold: closureNonCashSold,
+      openingCash: openingCashNum,
+      expectedCash: expectedCashInBox,
+      countedCash: countedCashNum,
+      difference: cashDifference,
+      note: closureNoteInput.trim(),
+    };
+
+    setCashClosures((prev) => [closureRecord, ...prev]);
+    setNeedsInventoryCheck(true);
+    setLastClosureInfo({
+      date: closureRecord.date,
+      recordedAt: closureRecord.recordedAt,
+      totalSold: closureRecord.totalSold,
+      countedCash: closureRecord.countedCash,
+      difference: closureRecord.difference,
+    });
+    setCashClosureModalOpen(false);
+    setActiveTab("inventario");
+    showNotice(
+      "Cierre de caja guardado. Recuerda realizar el inventario en la pestaña Inventario.",
+      "success"
+    );
   };
 
   // --- GESTIÓN DE PRODUCTOS E INSUMOS ---
@@ -1405,6 +1735,7 @@ export default function App() {
     setPendingInvUpdates((prev) =>
       prev.filter((p) => p.id !== pendingObj.id)
     );
+    setNeedsInventoryCheck(false);
     setReviewingInvUpdate(null);
     showNotice(
       `Actualización de ${pendingObj.vendorName} aprobada y aplicada al inventario.`,
@@ -1580,16 +1911,22 @@ export default function App() {
     const updatedProducts = syncProductsWithSharedSupplies(
       products.map((prod) => {
         const hasRecipe = Array.isArray(prod.recipe) && prod.recipe.length > 0;
-        if (
-          !hasRecipe &&
-          (prod.category === "Minutas" || prod.category === "Licuados")
-        ) {
-          return prod;
-        }
         const soldItem = cart.find((i) => i.id === prod.id);
         const qtySold = parseInt(soldItem?.qty, 10) || 0;
         if (qtySold > 0 && !hasRecipe) {
-          return { ...prod, stock: Math.max(0, prod.stock - qtySold) };
+          const directMatched = findMatchingSupplyId(updatedSupplies, prod, null);
+          const pCat = normalizeText(prod.category || "");
+          const pName = normalizeText(prod.name || "");
+          const hasAutoSupply =
+            Boolean(directMatched) ||
+            pCat.includes("minuta") ||
+            pName.includes("minuta") ||
+            pCat.includes("licuado") ||
+            pName.includes("licuado") ||
+            pName.includes("ceviminuta");
+          if (!hasAutoSupply) {
+            return { ...prod, stock: Math.max(0, prod.stock - qtySold) };
+          }
         }
         return prod;
       }),
@@ -1619,7 +1956,9 @@ export default function App() {
     setSales([newSale, ...sales]);
     clearCart();
     showNotice(
-      `Venta ${newSale.saleTxId} completada por $${newSale.total.toFixed(2)}.`,
+      `Venta ${newSale.saleTxId} completada por $${newSale.total.toFixed(
+        2
+      )} e insumos descontados.`,
       "success"
     );
   };
@@ -1696,12 +2035,6 @@ export default function App() {
     const updatedProducts = syncProductsWithSharedSupplies(
       products.map((prod) => {
         const hasRecipe = Array.isArray(prod.recipe) && prod.recipe.length > 0;
-        if (
-          !hasRecipe &&
-          (prod.category === "Minutas" || prod.category === "Licuados")
-        ) {
-          return prod;
-        }
         if (!hasRecipe) {
           const oldQty =
             editingSale.items.find((i) => i.id === prod.id)?.qty || 0;
@@ -1763,12 +2096,6 @@ export default function App() {
         const updatedProducts = syncProductsWithSharedSupplies(
           products.map((prod) => {
             const hasRecipe = Array.isArray(prod.recipe) && prod.recipe.length > 0;
-            if (
-              !hasRecipe &&
-              (prod.category === "Minutas" || prod.category === "Licuados")
-            ) {
-              return prod;
-            }
             const soldItem = saleObj.items.find((i) => i.id === prod.id);
             const qtyToRestore = parseInt(soldItem?.qty, 10) || 0;
             if (qtyToRestore > 0 && !hasRecipe) {
@@ -2068,14 +2395,39 @@ export default function App() {
         if (workbook.Sheets["Menu"]) {
           const menuRows = XLSX.utils.sheet_to_json(workbook.Sheets["Menu"]);
           if (menuRows.length > 0) {
-            nextProducts = menuRows.map((row, idx) => ({
-              id: `prod-imp-${Date.now()}-${idx}`,
-              name: String(row["Producto"] || `Producto ${idx + 1}`),
-              category: String(row["Categoria"] || "Minutas"),
-              price: parseFloat(row["Precio"]) || 1.5,
-              stock: parseInt(row["Stock"], 10) || 0,
-              recipe: [],
-            }));
+            nextProducts = menuRows.map((row, idx) => {
+              const linkedStr = String(row["Insumos_Vinculados"] || "").trim();
+              const parsedRecipe = [];
+              if (linkedStr) {
+                linkedStr.split(",").forEach((chunk) => {
+                  const match = chunk
+                    .trim()
+                    .match(/^(\d+)\s*[x×]\s*(.+)$/i);
+                  if (match) {
+                    const qty = Math.max(1, parseInt(match[1], 10) || 1);
+                    const targetName = normalizeText(match[2]);
+                    const foundSup = nextSupplies.find(
+                      (s) =>
+                        normalizeText(s.name) === targetName ||
+                        normalizeText(s.name).includes(targetName) ||
+                        targetName.includes(normalizeText(s.name))
+                    );
+                    if (foundSup) {
+                      parsedRecipe.push({ supplyId: foundSup.id, qty });
+                    }
+                  }
+                });
+              }
+
+              return {
+                id: `prod-imp-${Date.now()}-${idx}`,
+                name: String(row["Producto"] || `Producto ${idx + 1}`),
+                category: String(row["Categoria"] || "Minutas"),
+                price: parseFloat(row["Precio"]) || 1.5,
+                stock: parseInt(row["Stock"], 10) || 0,
+                recipe: parsedRecipe,
+              };
+            });
             setProducts(
               syncProductsWithSharedSupplies(nextProducts, nextSupplies)
             );
@@ -2223,6 +2575,25 @@ export default function App() {
           },
         ]),
         "Resumen_Inversion_Ganancias"
+      );
+
+      XLSX.utils.book_append_sheet(
+        wb,
+        XLSX.utils.json_to_sheet(
+          cashClosures.map((c) => ({
+            Fecha: c.date,
+            Hora: c.recordedAt,
+            Ventas_Registradas: c.salesCount,
+            Total_Vendido: Number((c.totalSold || 0).toFixed(2)),
+            Efectivo_Vendido: Number((c.cashSold || 0).toFixed(2)),
+            Fondo_Inicial: Number((c.openingCash || 0).toFixed(2)),
+            Efectivo_Esperado: Number((c.expectedCash || 0).toFixed(2)),
+            Dinero_Real_Caja: Number((c.countedCash || 0).toFixed(2)),
+            Diferencia: Number((c.difference || 0).toFixed(2)),
+            Nota: c.note || "",
+          }))
+        ),
+        "Cierres_Caja"
       );
 
       const flatLogs = inventoryLogs.flatMap((log) =>
@@ -2482,9 +2853,9 @@ export default function App() {
             >
               <Package size={15} />
               <span>Inventario</span>
-              {pendingInvUpdates.length > 0 && (
+              {(pendingInvUpdates.length > 0 || needsInventoryCheck) && (
                 <span className="px-1.5 py-0.2 rounded-full bg-red-500 text-white text-[10px] font-black">
-                  {pendingInvUpdates.length}
+                  {pendingInvUpdates.length + (needsInventoryCheck ? 1 : 0)}
                 </span>
               )}
             </button>
@@ -2517,8 +2888,18 @@ export default function App() {
             </button>
           </nav>
 
-          {/* Controles Excel y Estado Propietario */}
+          {/* Controles Cierre de Caja, Excel y Estado Propietario */}
           <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={openCashClosureModal}
+              title="Realizar cierre de caja diario"
+              className="px-2.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-extrabold flex items-center gap-1.5 shadow"
+            >
+              <Calculator size={14} />
+              <span>Cierre de Caja</span>
+            </button>
+
             <input
               ref={fileInputRef}
               type="file"
@@ -2779,7 +3160,6 @@ export default function App() {
                       </span>
                     </div>
 
-                    {/* Método de Pago */}
                     <div className="grid grid-cols-3 gap-2">
                       {[
                         { id: "Efectivo", icon: DollarSign },
@@ -2860,7 +3240,7 @@ export default function App() {
                   </div>
                 </div>
 
-                {/* TECLADO RÁPIDO POS DEBAJO DE LA ORDEN DE VENTA */}
+                {/* TECLADO RÁPIDO POS */}
                 <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-3.5 space-y-2.5">
                   <div className="flex items-center justify-between">
                     <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
@@ -2959,6 +3339,58 @@ export default function App() {
             ============================================================ */}
         {activeTab === "inventario" && (
           <div className="space-y-6">
+            {/* AVISO OBLIGATORIO DE HACER INVENTARIO TRAS CIERRE DE CAJA */}
+            {needsInventoryCheck && (
+              <div className="bg-red-50 border-2 border-red-300 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3 shadow-sm">
+                <div className="flex items-start gap-3">
+                  <div className="w-9 h-9 rounded-xl bg-red-600 text-white flex items-center justify-center shrink-0 mt-0.5">
+                    <AlertTriangle size={18} />
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-extrabold text-red-950">
+                      Cierre de caja realizado: es necesario hacer inventario
+                    </h3>
+                    <p className="text-xs text-red-800 mt-0.5">
+                      {lastClosureInfo
+                        ? `Último cierre (${lastClosureInfo.date} · ${lastClosureInfo.recordedAt}): Vendido $${Number(
+                            lastClosureInfo.totalSold
+                          ).toFixed(2)} vs. Caja $${Number(
+                            lastClosureInfo.countedCash
+                          ).toFixed(2)} (Dif. $${Number(
+                            lastClosureInfo.difference
+                          ).toFixed(
+                            2
+                          )}). Realiza el conteo físico de tus insumos y productos.`
+                        : "Realiza el conteo físico de tus insumos y productos para cuadrar existencias."}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={openVendorInventoryModal}
+                    className="px-3.5 py-2 rounded-xl bg-red-600 hover:bg-red-500 text-white text-xs font-extrabold"
+                  >
+                    Hacer Conteo Ahora
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNeedsInventoryCheck(false);
+                      showNotice(
+                        "Aviso de inventario marcado como revisado.",
+                        "success"
+                      );
+                    }}
+                    className="px-3 py-2 rounded-xl bg-white hover:bg-red-100 border border-red-300 text-red-900 text-xs font-bold"
+                  >
+                    Marcar Inventario Realizado
+                  </button>
+                </div>
+              </div>
+            )}
+
             {pendingInvUpdates.length > 0 && (
               <div className="bg-amber-50 border border-amber-300 rounded-2xl p-4 space-y-3">
                 <div className="flex items-center justify-between">
@@ -3342,7 +3774,7 @@ export default function App() {
                                     return `${r.qty}x ${sName}`;
                                   })
                                   .join(", ")
-                              : "Stock directo"}
+                              : "Auto-vinculado a insumo/categoría"}
                           </td>
                           <td className="py-2.5 px-3 text-right font-bold">
                             ${prod.price.toFixed(2)}
@@ -3386,145 +3818,204 @@ export default function App() {
             PESTAÑA 3: HISTORIAL DE VENTAS Y OBSERVACIONES
             ============================================================ */}
         {activeTab === "historial" && (
-          <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
-            <div className="p-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h2 className="font-extrabold text-base text-slate-900">
-                  Historial de Ventas
-                </h2>
-                <p className="text-xs text-slate-500">
-                  Registro de transacciones realizadas con observaciones del
-                  vendedor y validación del propietario
-                </p>
-              </div>
-              <div className="text-right">
-                <span className="text-xs text-slate-500 block">
-                  Total Acumulado
-                </span>
-                <span className="text-lg font-black text-emerald-700">
-                  ${totalSold.toFixed(2)}
-                </span>
-              </div>
-            </div>
-
-            {sales.length === 0 ? (
-              <div className="p-10 text-center text-xs text-slate-500">
-                Aún no se han registrado ventas en esta sesión.
-              </div>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse text-xs">
-                  <thead className="bg-slate-50 border-b border-slate-200 text-[11px] uppercase text-slate-500">
-                    <tr>
-                      <th className="py-3 px-4">ID</th>
-                      <th className="py-3 px-3">Fecha</th>
-                      <th className="py-3 px-3">Productos</th>
-                      <th className="py-3 px-3">Método</th>
-                      <th className="py-3 px-3 text-right">Total</th>
-                      <th className="py-3 px-3">Observación</th>
-                      <th className="py-3 px-4 text-right">Acciones</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {sales.map((sale, idx) => (
-                      <tr key={sale.id} className="hover:bg-slate-50">
-                        <td className="py-3 px-4 font-mono font-bold text-slate-900">
-                          {formatSaleTxId(sale, sales.length - idx)}
-                        </td>
-                        <td className="py-3 px-3 text-slate-600">
-                          {sale.date}
-                        </td>
-                        <td className="py-3 px-3 font-medium text-slate-800">
-                          {sale.items
-                            .map((i) => `${i.qty}x ${i.name}`)
-                            .join(", ")}
-                        </td>
-                        <td className="py-3 px-3">
-                          <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 font-bold text-[10px]">
-                            {sale.paymentMethod}
+          <div className="space-y-5">
+            {cashClosures.length > 0 && (
+              <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <h3 className="font-extrabold text-sm text-slate-900 flex items-center gap-2">
+                    <Calculator size={16} className="text-amber-600" />
+                    <span>Cierres de Caja Registrados ({cashClosures.length})</span>
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={openCashClosureModal}
+                    className="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-extrabold"
+                  >
+                    + Nuevo Cierre de Caja
+                  </button>
+                </div>
+                <div className="divide-y divide-slate-100 text-xs">
+                  {cashClosures.slice(0, 5).map((c) => (
+                    <div
+                      key={c.id}
+                      className="py-2 flex flex-wrap items-center justify-between gap-2"
+                    >
+                      <div>
+                        <span className="font-bold text-slate-900">
+                          {c.date} ({c.recordedAt})
+                        </span>
+                        <span className="text-slate-500 ml-2">
+                          · Vendido: <strong>${Number(c.totalSold).toFixed(2)}</strong>{" "}
+                          (Efectivo: ${Number(c.cashSold).toFixed(2)}) · En caja:{" "}
+                          <strong>${Number(c.countedCash).toFixed(2)}</strong>
+                        </span>
+                        {c.note && (
+                          <span className="text-slate-500 italic ml-2">
+                            — "{c.note}"
                           </span>
-                          {sale.transactionCode && (
-                            <span className="block text-[10px] text-slate-500 mt-0.5">
-                              Ref: {sale.transactionCode}
-                            </span>
-                          )}
-                        </td>
-                        <td className="py-3 px-3 text-right font-black text-emerald-700">
-                          ${Number(sale.total).toFixed(2)}
-                        </td>
-                        <td className="py-3 px-3 max-w-xs">
-                          {sale.observation ? (
-                            <div className="space-y-1">
-                              <p className="text-slate-700 italic">
-                                "{sale.observation}"
-                              </p>
-                              <span
-                                className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                                  sale.observationStatus === "approved"
-                                    ? "bg-emerald-100 text-emerald-800"
-                                    : "bg-amber-100 text-amber-800"
-                                }`}
-                              >
-                                {sale.observationStatus === "approved"
-                                  ? "Validada por dueño"
-                                  : "Pendiente validación"}
-                              </span>
-                            </div>
-                          ) : (
-                            <span className="text-slate-400">Sin notas</span>
-                          )}
-                        </td>
-                        <td className="py-3 px-4 text-right whitespace-nowrap space-x-1">
-                          <button
-                            type="button"
-                            onClick={() => openSellerObsModal(sale)}
-                            className="px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 font-bold text-[11px]"
-                          >
-                            + Nota
-                          </button>
-
-                          {sale.observation &&
-                            sale.observationStatus === "pending" && (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  requestOwnerAction(() =>
-                                    openReviewObsModal(sale)
-                                  )
-                                }
-                                className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[11px]"
-                              >
-                                Validar Nota
-                              </button>
-                            )}
-
-                          {isOwnerUnlocked && (
-                            <>
-                              <button
-                                type="button"
-                                onClick={() => openEditSaleModal(sale)}
-                                className="p-1.5 rounded-lg text-slate-600 hover:bg-slate-200"
-                                title="Editar venta"
-                              >
-                                <Pencil size={13} />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => deleteSaleAndRestoreStock(sale)}
-                                className="p-1.5 rounded-lg text-red-600 hover:bg-red-50"
-                                title="Eliminar venta"
-                              >
-                                <Trash2 size={13} />
-                              </button>
-                            </>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                        )}
+                      </div>
+                      <span
+                        className={`px-2.5 py-0.5 rounded-full font-extrabold text-[11px] ${
+                          Math.abs(c.difference || 0) < 0.005
+                            ? "bg-emerald-100 text-emerald-800"
+                            : c.difference > 0
+                            ? "bg-amber-100 text-amber-800"
+                            : "bg-red-100 text-red-800"
+                        }`}
+                      >
+                        {Math.abs(c.difference || 0) < 0.005
+                          ? "Cuadrado ($0.00)"
+                          : c.difference > 0
+                          ? `Sobrante +$${Number(c.difference).toFixed(2)}`
+                          : `Faltante -$${Math.abs(c.difference).toFixed(2)}`}
+                      </span>
+                    </div>
+                  ))}
+                </div>
               </div>
             )}
+
+            <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+              <div className="p-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="font-extrabold text-base text-slate-900">
+                    Historial de Ventas
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    Registro de transacciones realizadas con observaciones del
+                    vendedor y validación del propietario
+                  </p>
+                </div>
+                <div className="text-right">
+                  <span className="text-xs text-slate-500 block">
+                    Total Acumulado
+                  </span>
+                  <span className="text-lg font-black text-emerald-700">
+                    ${totalSold.toFixed(2)}
+                  </span>
+                </div>
+              </div>
+
+              {sales.length === 0 ? (
+                <div className="p-10 text-center text-xs text-slate-500">
+                  Aún no se han registrado ventas en esta sesión.
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead className="bg-slate-50 border-b border-slate-200 text-[11px] uppercase text-slate-500">
+                      <tr>
+                        <th className="py-3 px-4">ID</th>
+                        <th className="py-3 px-3">Fecha</th>
+                        <th className="py-3 px-3">Productos</th>
+                        <th className="py-3 px-3">Método</th>
+                        <th className="py-3 px-3 text-right">Total</th>
+                        <th className="py-3 px-3">Observación</th>
+                        <th className="py-3 px-4 text-right">Acciones</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {sales.map((sale, idx) => (
+                        <tr key={sale.id} className="hover:bg-slate-50">
+                          <td className="py-3 px-4 font-mono font-bold text-slate-900">
+                            {formatSaleTxId(sale, sales.length - idx)}
+                          </td>
+                          <td className="py-3 px-3 text-slate-600">
+                            {sale.date}
+                          </td>
+                          <td className="py-3 px-3 font-medium text-slate-800">
+                            {sale.items
+                              .map((i) => `${i.qty}x ${i.name}`)
+                              .join(", ")}
+                          </td>
+                          <td className="py-3 px-3">
+                            <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 font-bold text-[10px]">
+                              {sale.paymentMethod}
+                            </span>
+                            {sale.transactionCode && (
+                              <span className="block text-[10px] text-slate-500 mt-0.5">
+                                Ref: {sale.transactionCode}
+                              </span>
+                            )}
+                          </td>
+                          <td className="py-3 px-3 text-right font-black text-emerald-700">
+                            ${Number(sale.total).toFixed(2)}
+                          </td>
+                          <td className="py-3 px-3 max-w-xs">
+                            {sale.observation ? (
+                              <div className="space-y-1">
+                                <p className="text-slate-700 italic">
+                                  "{sale.observation}"
+                                </p>
+                                <span
+                                  className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                    sale.observationStatus === "approved"
+                                      ? "bg-emerald-100 text-emerald-800"
+                                      : "bg-amber-100 text-amber-800"
+                                  }`}
+                                >
+                                  {sale.observationStatus === "approved"
+                                    ? "Validada por dueño"
+                                    : "Pendiente validación"}
+                                </span>
+                              </div>
+                            ) : (
+                              <span className="text-slate-400">Sin notas</span>
+                            )}
+                          </td>
+                          <td className="py-3 px-4 text-right whitespace-nowrap space-x-1">
+                            <button
+                              type="button"
+                              onClick={() => openSellerObsModal(sale)}
+                              className="px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 font-bold text-[11px]"
+                            >
+                              + Nota
+                            </button>
+
+                            {sale.observation &&
+                              sale.observationStatus === "pending" && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    requestOwnerAction(() =>
+                                      openReviewObsModal(sale)
+                                    )
+                                  }
+                                  className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[11px]"
+                                >
+                                  Validar Nota
+                                </button>
+                              )}
+
+                            {isOwnerUnlocked && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => openEditSaleModal(sale)}
+                                  className="p-1.5 rounded-lg text-slate-600 hover:bg-slate-200"
+                                  title="Editar venta"
+                                >
+                                  <Pencil size={13} />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => deleteSaleAndRestoreStock(sale)}
+                                  className="p-1.5 rounded-lg text-red-600 hover:bg-red-50"
+                                  title="Eliminar venta"
+                                >
+                                  <Trash2 size={13} />
+                                </button>
+                              </>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
           </div>
         )}
 
@@ -3805,11 +4296,6 @@ export default function App() {
                     type="button"
                     onClick={() => setFinSuppliesCostsOpen((prev) => !prev)}
                     className="w-8 h-8 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 flex items-center justify-center transition"
-                    title={
-                      finSuppliesCostsOpen
-                        ? "Ocultar Materiales e Insumos (Costos y Compras)"
-                        : "Desplegar Materiales e Insumos (Costos y Compras)"
-                    }
                   >
                     {finSuppliesCostsOpen ? (
                       <ChevronUp size={17} />
@@ -3888,7 +4374,6 @@ export default function App() {
                                   type="button"
                                   onClick={() => openEditSupplyModal(s)}
                                   className="p-1 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-200 transition"
-                                  title="Editar nombre, categoría o stock en inventario"
                                 >
                                   <Pencil size={12} />
                                 </button>
@@ -3917,7 +4402,6 @@ export default function App() {
                                 type="button"
                                 onClick={() => openEditSupplyModal(s)}
                                 className="p-1.5 rounded-lg text-slate-600 hover:bg-slate-200"
-                                title="Editar insumo"
                               >
                                 <Pencil size={13} />
                               </button>
@@ -3925,7 +4409,6 @@ export default function App() {
                                 type="button"
                                 onClick={() => executeDeleteSupply(s)}
                                 className="p-1.5 rounded-lg text-red-600 hover:bg-red-50 ml-1"
-                                title="Eliminar insumo"
                               >
                                 <Trash2 size={13} />
                               </button>
@@ -4006,7 +4489,6 @@ export default function App() {
                               type="button"
                               onClick={() => openEditPurchaseModal(rec)}
                               className="p-1.5 rounded-lg text-slate-600 hover:bg-slate-200"
-                              title="Editar compra registrada"
                             >
                               <Pencil size={13} />
                             </button>
@@ -4014,7 +4496,6 @@ export default function App() {
                               type="button"
                               onClick={() => handleDeletePurchaseRecord(rec)}
                               className="p-1.5 rounded-lg text-red-600 hover:bg-red-100"
-                              title="Eliminar compra registrada"
                             >
                               <Trash2 size={13} />
                             </button>
@@ -4155,7 +4636,6 @@ export default function App() {
                               type="button"
                               onClick={() => handleStartEditReinvestment(r)}
                               className="p-1 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-800"
-                              title="Editar reinversión o gasto"
                             >
                               <Pencil size={13} />
                             </button>
@@ -4163,7 +4643,6 @@ export default function App() {
                               type="button"
                               onClick={() => handleDeleteReinvestment(r)}
                               className="p-1 rounded-lg text-red-500 hover:bg-red-50 hover:text-red-700"
-                              title="Eliminar reinversión o gasto"
                             >
                               <Trash2 size={13} />
                             </button>
@@ -4382,6 +4861,161 @@ export default function App() {
           <option key={tp} value={tp} />
         ))}
       </datalist>
+
+      {/* MODAL CIERRE DE CAJA DIARIO */}
+      {cashClosureModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-md w-full p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div className="flex items-center gap-2">
+                <Calculator size={18} className="text-amber-600" />
+                <h3 className="font-extrabold text-base text-slate-900">
+                  Cierre de Caja Diario
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCashClosureModalOpen(false)}
+                className="text-slate-400 hover:text-slate-700"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveCashClosure} className="space-y-3 text-xs">
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">
+                  Fecha de Cierre
+                </label>
+                <input
+                  type="date"
+                  value={closureDate}
+                  onChange={(e) => setClosureDate(e.target.value)}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+                />
+              </div>
+
+              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5">
+                <div className="flex justify-between">
+                  <span className="text-slate-600">
+                    Ventas registradas ({closureSalesSource.length}):
+                  </span>
+                  <strong className="text-slate-900">
+                    ${closureTotalSold.toFixed(2)}
+                  </strong>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-600">Ventas en efectivo:</span>
+                  <strong className="text-emerald-700">
+                    ${closureCashSold.toFixed(2)}
+                  </strong>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-600">
+                    Tarjeta / Transferencia:
+                  </span>
+                  <strong className="text-slate-700">
+                    ${closureNonCashSold.toFixed(2)}
+                  </strong>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">
+                    Fondo Inicial Caja ($)
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value={openingCashInput}
+                    onChange={(e) => setOpeningCashInput(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-xl font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">
+                    Dinero Real en Caja ($)
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    required
+                    value={countedCashInput}
+                    onChange={(e) => setCountedCashInput(e.target.value)}
+                    placeholder="0.00"
+                    className="w-full px-3 py-2 border border-slate-300 rounded-xl font-extrabold"
+                  />
+                </div>
+              </div>
+
+              <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 space-y-1">
+                <div className="flex justify-between">
+                  <span className="font-bold text-amber-950">
+                    Efectivo Esperado en Caja:
+                  </span>
+                  <strong className="text-amber-950">
+                    ${expectedCashInBox.toFixed(2)}
+                  </strong>
+                </div>
+                <div className="flex justify-between">
+                  <span className="font-bold text-amber-950">
+                    Diferencia (Real − Esperado):
+                  </span>
+                  <strong
+                    className={
+                      Math.abs(cashDifference) < 0.005
+                        ? "text-emerald-700"
+                        : cashDifference > 0
+                        ? "text-amber-800"
+                        : "text-red-700"
+                    }
+                  >
+                    {cashDifference >= 0 ? "+" : "-"}$
+                    {Math.abs(cashDifference).toFixed(2)}
+                  </strong>
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">
+                  Observación del Cierre (Opcional)
+                </label>
+                <input
+                  type="text"
+                  value={closureNoteInput}
+                  onChange={(e) => setClosureNoteInput(e.target.value)}
+                  placeholder="Ej. Cuadre completo del turno..."
+                  className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+                />
+              </div>
+
+              <p className="text-[11px] text-slate-500">
+                Al guardar este cierre, se activará el aviso para realizar
+                inventario en la pestaña <strong>Inventario</strong>.
+              </p>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setCashClosureModalOpen(false)}
+                  className="px-4 py-2 rounded-xl border border-slate-300 font-semibold"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold"
+                >
+                  Guardar Cierre e Ir a Inventario
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* NOTIFICACIÓN EN PANTALLA */}
       {statusMessage && (
