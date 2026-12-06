@@ -267,7 +267,11 @@ function findMatchingSupplyId(supplyList, prod, fallbackRole) {
   if (prodNorm) {
     const exactOrContains = supplyList.find((s) => {
       const supNorm = normalizeText(s.name);
-      return supNorm === prodNorm || supNorm.includes(prodNorm) || prodNorm.includes(supNorm);
+      return (
+        supNorm === prodNorm ||
+        supNorm.includes(prodNorm) ||
+        prodNorm.includes(supNorm)
+      );
     });
     if (exactOrContains) return exactOrContains.id;
   }
@@ -406,6 +410,7 @@ export default function App() {
   const [invSuppliesOpen, setInvSuppliesOpen] = useState(true);
   const [finSuppliesCostsOpen, setFinSuppliesCostsOpen] = useState(false);
   const [finPurchaseHistoryOpen, setFinPurchaseHistoryOpen] = useState(false);
+  const [finClosuresOpen, setFinClosuresOpen] = useState(true);
 
   // Catálogo, Insumos, Ventas, Cierres de Caja y Finanzas
   const [products, setProducts] = useState(INITIAL_PRODUCTS);
@@ -703,7 +708,10 @@ export default function App() {
         ? JSON.parse(savedSupplies)
         : INITIAL_SUPPLIES;
       const parsedProducts = savedProducts
-        ? syncProductsWithSharedSupplies(JSON.parse(savedProducts), parsedSupplies)
+        ? syncProductsWithSharedSupplies(
+            JSON.parse(savedProducts),
+            parsedSupplies
+          )
         : syncProductsWithSharedSupplies(INITIAL_PRODUCTS, parsedSupplies);
       const parsedSales = savedSales ? JSON.parse(savedSales) : [];
       const parsedPurchases = savedPurchases ? JSON.parse(savedPurchases) : [];
@@ -840,7 +848,10 @@ export default function App() {
       localStorage.setItem("chele_v8_products", JSON.stringify(products));
       localStorage.setItem("chele_v8_supplies", JSON.stringify(supplies));
       localStorage.setItem("chele_v8_sales", JSON.stringify(sales));
-      localStorage.setItem("chele_v8_purchases", JSON.stringify(supplyPurchases));
+      localStorage.setItem(
+        "chele_v8_purchases",
+        JSON.stringify(supplyPurchases)
+      );
       localStorage.setItem("chele_v8_inv_logs", JSON.stringify(inventoryLogs));
       localStorage.setItem(
         "chele_v8_pending_inv",
@@ -951,7 +962,9 @@ export default function App() {
 
     items.forEach((item) => {
       const prod = productList.find(
-        (p) => p.id === item.id || normalizeText(p.name) === normalizeText(item.name)
+        (p) =>
+          p.id === item.id ||
+          normalizeText(p.name) === normalizeText(item.name)
       );
       const qty = parseInt(item.qty, 10) || 0;
       if (qty <= 0) return;
@@ -1550,7 +1563,8 @@ export default function App() {
 
     const newTotalPieces = newUnitsBought * newQtyPerUnit;
     const newTotalPrice = newUnitsBought * newUnitPrice;
-    const newCostPerPiece = newTotalPieces > 0 ? newTotalPrice / newTotalPieces : 0;
+    const newCostPerPiece =
+      newTotalPieces > 0 ? newTotalPrice / newTotalPieces : 0;
 
     const deltaPieces = newTotalPieces - oldTotalPieces;
     const deltaUnits = newUnitsBought - oldUnitsBought;
@@ -1617,7 +1631,10 @@ export default function App() {
               0,
               (parseFloat(s.unitsBought) || 0) - unitsToRevert
             ),
-            totalPrice: Math.max(0, (parseFloat(s.totalPrice) || 0) - priceToRevert),
+            totalPrice: Math.max(
+              0,
+              (parseFloat(s.totalPrice) || 0) - priceToRevert
+            ),
           };
         });
 
@@ -1914,7 +1931,11 @@ export default function App() {
         const soldItem = cart.find((i) => i.id === prod.id);
         const qtySold = parseInt(soldItem?.qty, 10) || 0;
         if (qtySold > 0 && !hasRecipe) {
-          const directMatched = findMatchingSupplyId(updatedSupplies, prod, null);
+          const directMatched = findMatchingSupplyId(
+            updatedSupplies,
+            prod,
+            null
+          );
           const pCat = normalizeText(prod.category || "");
           const pName = normalizeText(prod.name || "");
           const hasAutoSupply =
@@ -2546,32 +2567,25 @@ export default function App() {
         wb,
         XLSX.utils.json_to_sheet([
           {
-            Concepto: "Total Vendido (Ganancia Bruta / Ingresos)",
-            Monto_USD: Number(totalSold.toFixed(2)),
+            Concepto: "Valor Real Vendido (Acumulado)",
+            Monto_USD: Number(realSoldAccumulated.toFixed(2)),
           },
           {
-            Concepto: "Total Invertido en Materiales e Insumos",
-            Monto_USD: Number(totalInvestedInSupplies.toFixed(2)),
-          },
-          {
-            Concepto: "Diferencia (Total Vendido - Invertido en Insumos)",
-            Monto_USD: Number(grossProfitVsSupplies.toFixed(2)),
-          },
-          {
-            Concepto: "Reinversiones / Gastos Operativos",
-            Monto_USD: Number(totalReinvestments.toFixed(2)),
+            Concepto: "Valor de Reinversión (Insumos + Gastos Operativos)",
+            Monto_USD: Number(totalReinvestmentValue.toFixed(2)),
           },
           {
             Concepto: "Pagos Realizados (Salarios y Deudas Pagadas)",
             Monto_USD: Number(totalPaymentsMade.toFixed(2)),
           },
           {
-            Concepto: "Deudas y Salarios Pendientes",
+            Concepto: "Deudas Pendientes (Salarios y Compromisos)",
             Monto_USD: Number(totalPendingDebtsAndSalaries.toFixed(2)),
           },
           {
-            Concepto: "Resultado Neto hacia Meta",
-            Monto_USD: Number(netTowardGoal.toFixed(2)),
+            Concepto:
+              "Valor Real en Cuenta (Vendido - Reinversión - Pagos Realizados - Deudas Pendientes)",
+            Monto_USD: Number(realAccountValue.toFixed(2)),
           },
         ]),
         "Resumen_Inversion_Ganancias"
@@ -2668,6 +2682,13 @@ export default function App() {
     (sum, s) => sum + (parseFloat(s.total) || 0),
     0
   );
+  const totalClosuresSold = cashClosures.reduce(
+    (sum, c) => sum + (parseFloat(c.totalSold) || 0),
+    0
+  );
+  // Valor real vendido acumulado (ventas registradas; si hay cierres sin ventas cargadas, suma cierres)
+  const realSoldAccumulated = totalSold > 0 ? totalSold : totalClosuresSold;
+
   const totalCashSales = sales
     .filter((s) => s.paymentMethod === "Efectivo")
     .reduce((sum, s) => sum + (parseFloat(s.total) || 0), 0);
@@ -2683,12 +2704,14 @@ export default function App() {
     return sum + m.totalPrice;
   }, 0);
 
-  const grossProfitVsSupplies = totalSold - totalInvestedInSupplies;
-
   const totalReinvestments = financial.reinvestments.reduce(
     (sum, r) => sum + (parseFloat(r.amount) || 0),
     0
   );
+
+  // Valor total de reinversión = inversión en insumos + gastos/reinversiones registrados
+  const totalReinvestmentValue = totalInvestedInSupplies + totalReinvestments;
+  const grossProfitVsSupplies = realSoldAccumulated - totalInvestedInSupplies;
 
   const totalPaidSalaries = financial.employees
     .filter((e) => e.paid)
@@ -2708,8 +2731,15 @@ export default function App() {
   const totalPendingDebtsAndSalaries =
     totalPendingSalaries + totalPendingDebts;
 
+  // Valor real en cuenta = Valor real vendido - Valor de reinversión - Pagos realizados - Deudas pendientes
+  const realAccountValue =
+    realSoldAccumulated -
+    totalReinvestmentValue -
+    totalPaymentsMade -
+    totalPendingDebtsAndSalaries;
+
   const netTowardGoal =
-    totalSold -
+    realSoldAccumulated -
     totalPendingDebtsAndSalaries -
     totalReinvestments -
     totalPaymentsMade;
@@ -2722,7 +2752,7 @@ export default function App() {
   const netCashInBox = totalCashSales - totalReinvestments - totalPaymentsMade;
   const totalAvailableBalance = Math.max(
     0,
-    totalSold - totalReinvestments - totalPaymentsMade
+    realSoldAccumulated - totalReinvestments - totalPaymentsMade
   );
 
   const pendingScheduledPayments = [
@@ -3339,7 +3369,6 @@ export default function App() {
             ============================================================ */}
         {activeTab === "inventario" && (
           <div className="space-y-6">
-            {/* AVISO OBLIGATORIO DE HACER INVENTARIO TRAS CIERRE DE CAJA */}
             {needsInventoryCheck && (
               <div className="bg-red-50 border-2 border-red-300 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3 shadow-sm">
                 <div className="flex items-start gap-3">
@@ -3819,63 +3848,6 @@ export default function App() {
             ============================================================ */}
         {activeTab === "historial" && (
           <div className="space-y-5">
-            {cashClosures.length > 0 && (
-              <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <h3 className="font-extrabold text-sm text-slate-900 flex items-center gap-2">
-                    <Calculator size={16} className="text-amber-600" />
-                    <span>Cierres de Caja Registrados ({cashClosures.length})</span>
-                  </h3>
-                  <button
-                    type="button"
-                    onClick={openCashClosureModal}
-                    className="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-extrabold"
-                  >
-                    + Nuevo Cierre de Caja
-                  </button>
-                </div>
-                <div className="divide-y divide-slate-100 text-xs">
-                  {cashClosures.slice(0, 5).map((c) => (
-                    <div
-                      key={c.id}
-                      className="py-2 flex flex-wrap items-center justify-between gap-2"
-                    >
-                      <div>
-                        <span className="font-bold text-slate-900">
-                          {c.date} ({c.recordedAt})
-                        </span>
-                        <span className="text-slate-500 ml-2">
-                          · Vendido: <strong>${Number(c.totalSold).toFixed(2)}</strong>{" "}
-                          (Efectivo: ${Number(c.cashSold).toFixed(2)}) · En caja:{" "}
-                          <strong>${Number(c.countedCash).toFixed(2)}</strong>
-                        </span>
-                        {c.note && (
-                          <span className="text-slate-500 italic ml-2">
-                            — "{c.note}"
-                          </span>
-                        )}
-                      </div>
-                      <span
-                        className={`px-2.5 py-0.5 rounded-full font-extrabold text-[11px] ${
-                          Math.abs(c.difference || 0) < 0.005
-                            ? "bg-emerald-100 text-emerald-800"
-                            : c.difference > 0
-                            ? "bg-amber-100 text-amber-800"
-                            : "bg-red-100 text-red-800"
-                        }`}
-                      >
-                        {Math.abs(c.difference || 0) < 0.005
-                          ? "Cuadrado ($0.00)"
-                          : c.difference > 0
-                          ? `Sobrante +$${Number(c.difference).toFixed(2)}`
-                          : `Faltante -$${Math.abs(c.difference).toFixed(2)}`}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
             <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
               <div className="p-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
                 <div>
@@ -4024,6 +3996,189 @@ export default function App() {
             ============================================================ */}
         {activeTab === "financiero" && isOwnerUnlocked && (
           <div className="space-y-6">
+            {/* RESUMEN CLARO DE VALOR REAL EN CUENTA */}
+            <div className="bg-white rounded-3xl border border-slate-200 p-5 shadow-sm space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+                <div>
+                  <h2 className="text-base sm:text-lg font-extrabold text-slate-900">
+                    Resumen Real de Ganancias, Reinversión, Pagos y Deudas
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    Valor real vendido menos valor de reinversión, pagos
+                    realizados y deudas pendientes
+                  </p>
+                </div>
+                <span className="text-[11px] font-bold text-slate-500 bg-slate-100 px-3 py-1 rounded-full">
+                  Cierres acumulados: {cashClosures.length} · Ventas:{" "}
+                  {sales.length}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+                <div className="rounded-2xl bg-emerald-50 border border-emerald-200 p-4">
+                  <span className="block text-[11px] font-extrabold uppercase text-emerald-900">
+                    Valor Real Vendido
+                  </span>
+                  <span className="block text-2xl font-black text-emerald-700 mt-1">
+                    ${realSoldAccumulated.toFixed(2)}
+                  </span>
+                  <span className="block text-[11px] text-emerald-800 mt-1">
+                    Acumulado de ventas y cierres
+                  </span>
+                </div>
+
+                <div className="rounded-2xl bg-amber-50 border border-amber-200 p-4">
+                  <span className="block text-[11px] font-extrabold uppercase text-amber-900">
+                    (-) Valor de Reinversión
+                  </span>
+                  <span className="block text-2xl font-black text-amber-800 mt-1">
+                    -${totalReinvestmentValue.toFixed(2)}
+                  </span>
+                  <span className="block text-[11px] text-amber-800 mt-1">
+                    Insumos (${totalInvestedInSupplies.toFixed(2)}) + Gastos ($
+                    {totalReinvestments.toFixed(2)})
+                  </span>
+                </div>
+
+                <div className="rounded-2xl bg-slate-50 border border-slate-200 p-4">
+                  <span className="block text-[11px] font-extrabold uppercase text-slate-700">
+                    (-) Pagos Realizados
+                  </span>
+                  <span className="block text-2xl font-black text-slate-900 mt-1">
+                    -${totalPaymentsMade.toFixed(2)}
+                  </span>
+                  <span className="block text-[11px] text-slate-500 mt-1">
+                    Salarios y deudas ya pagadas
+                  </span>
+                </div>
+
+                <div className="rounded-2xl bg-rose-50 border border-rose-200 p-4">
+                  <span className="block text-[11px] font-extrabold uppercase text-rose-900">
+                    (-) Deudas Pendientes
+                  </span>
+                  <span className="block text-2xl font-black text-rose-700 mt-1">
+                    -${totalPendingDebtsAndSalaries.toFixed(2)}
+                  </span>
+                  <span className="block text-[11px] text-rose-800 mt-1">
+                    Salarios y compromisos por pagar
+                  </span>
+                </div>
+
+                <div className="rounded-2xl bg-slate-900 text-white p-4 shadow-md">
+                  <span className="block text-[11px] font-extrabold uppercase text-amber-400">
+                    Valor Real en Cuenta
+                  </span>
+                  <span
+                    className={`block text-2xl font-black mt-1 ${
+                      realAccountValue >= 0
+                        ? "text-emerald-400"
+                        : "text-rose-400"
+                    }`}
+                  >
+                    ${realAccountValue.toFixed(2)}
+                  </span>
+                  <span className="block text-[11px] text-slate-300 mt-1">
+                    Vendido − Reinversión − Pagos − Deudas
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {/* CIERRES DE CAJA REGISTRADOS EN FINANCIERO */}
+            <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+              <div className="p-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setFinClosuresOpen((prev) => !prev)}
+                    className="w-8 h-8 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 flex items-center justify-center transition"
+                  >
+                    {finClosuresOpen ? (
+                      <ChevronUp size={17} />
+                    ) : (
+                      <ChevronDown size={17} />
+                    )}
+                  </button>
+                  <div>
+                    <h3 className="font-extrabold text-sm sm:text-base text-slate-900 flex items-center gap-2">
+                      <Calculator size={17} className="text-amber-600" />
+                      <span>
+                        Cierres de Caja Registrados ({cashClosures.length})
+                      </span>
+                    </h3>
+                    <p className="text-xs text-slate-500">
+                      Cuadre diario de lo vendido, efectivo en caja y
+                      diferencias
+                    </p>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={openCashClosureModal}
+                  className="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-extrabold"
+                >
+                  + Nuevo Cierre de Caja
+                </button>
+              </div>
+
+              {finClosuresOpen && (
+                <div className="p-4">
+                  {cashClosures.length === 0 ? (
+                    <p className="text-xs text-slate-500 py-3 text-center">
+                      Aún no hay cierres de caja registrados.
+                    </p>
+                  ) : (
+                    <div className="divide-y divide-slate-100 text-xs">
+                      {cashClosures.map((c) => (
+                        <div
+                          key={c.id}
+                          className="py-2.5 flex flex-wrap items-center justify-between gap-2"
+                        >
+                          <div>
+                            <span className="font-bold text-slate-900">
+                              {c.date} ({c.recordedAt})
+                            </span>
+                            <span className="text-slate-500 ml-2">
+                              · Vendido:{" "}
+                              <strong>${Number(c.totalSold).toFixed(2)}</strong>{" "}
+                              (Efectivo: ${Number(c.cashSold).toFixed(2)}) · En
+                              caja:{" "}
+                              <strong>
+                                ${Number(c.countedCash).toFixed(2)}
+                              </strong>
+                            </span>
+                            {c.note && (
+                              <span className="text-slate-500 italic ml-2">
+                                — "{c.note}"
+                              </span>
+                            )}
+                          </div>
+                          <span
+                            className={`px-2.5 py-0.5 rounded-full font-extrabold text-[11px] ${
+                              Math.abs(c.difference || 0) < 0.005
+                                ? "bg-emerald-100 text-emerald-800"
+                                : c.difference > 0
+                                ? "bg-amber-100 text-amber-800"
+                                : "bg-red-100 text-red-800"
+                            }`}
+                          >
+                            {Math.abs(c.difference || 0) < 0.005
+                              ? "Cuadrado ($0.00)"
+                              : c.difference > 0
+                              ? `Sobrante +$${Number(c.difference).toFixed(2)}`
+                              : `Faltante -$${Math.abs(c.difference).toFixed(
+                                  2
+                                )}`}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
             <div className="rounded-3xl bg-[#18318c] text-white p-6 shadow-lg space-y-5">
               <div className="flex flex-wrap items-start justify-between gap-4">
                 <div className="flex items-start gap-3">
@@ -4079,7 +4234,7 @@ export default function App() {
                     Total Vendido
                   </span>
                   <span className="block text-xl sm:text-2xl font-black text-white mt-1.5">
-                    +${totalSold.toFixed(2)}
+                    +${realSoldAccumulated.toFixed(2)}
                   </span>
                 </div>
 
