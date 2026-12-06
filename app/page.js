@@ -20,8 +20,6 @@ import {
   Search,
   CheckCircle2,
   ClipboardCheck,
-  Calendar,
-  Target,
   Pencil,
   X,
   Layers,
@@ -34,6 +32,7 @@ import {
   ChevronUp,
   Delete,
   Users,
+  Calendar,
   Calculator,
   AlertTriangle,
 } from "lucide-react";
@@ -406,11 +405,11 @@ export default function App() {
   const isApplyingRemoteRef = useRef(false);
   const lastRemoteSnapshotRef = useRef("");
 
-  // Estados desplegables solicitados
+  // Estados desplegables
   const [invSuppliesOpen, setInvSuppliesOpen] = useState(true);
+  const [finClosuresOpen, setFinClosuresOpen] = useState(true);
   const [finSuppliesCostsOpen, setFinSuppliesCostsOpen] = useState(false);
   const [finPurchaseHistoryOpen, setFinPurchaseHistoryOpen] = useState(false);
-  const [finClosuresOpen, setFinClosuresOpen] = useState(true);
 
   // Catálogo, Insumos, Ventas, Cierres de Caja y Finanzas
   const [products, setProducts] = useState(INITIAL_PRODUCTS);
@@ -516,7 +515,6 @@ export default function App() {
   const [reviewObsTextInput, setReviewObsTextInput] = useState("");
 
   // Financiero: Formularios de Reinversión, Empleados y Otros Pagos/Deudas
-  const [goalInput, setGoalInput] = useState("1500");
   const [reinvConcept, setReinvConcept] = useState("");
   const [reinvDate, setReinvDate] = useState(() =>
     new Date().toISOString().slice(0, 10)
@@ -634,7 +632,6 @@ export default function App() {
       setNeedsInventoryCheck(nextNeedsInvCheck);
       setLastClosureInfo(nextLastClosure);
       setFinancial(nextFinancial);
-      setGoalInput(String(nextFinancial.goalAmount ?? 1500));
 
       try {
         localStorage.setItem("chele_v8_products", JSON.stringify(nextProducts));
@@ -751,7 +748,6 @@ export default function App() {
       setNeedsInventoryCheck(Boolean(parsedNeedsInv));
       setLastClosureInfo(parsedLastClosure);
       setFinancial(parsedFinancial);
-      setGoalInput(String(parsedFinancial.goalAmount ?? 1500));
     } catch (e) {
       console.error("Error cargando datos locales:", e);
     }
@@ -2191,15 +2187,7 @@ export default function App() {
     showNotice("Observación aprobada por el propietario.", "success");
   };
 
-  // --- FINANCIERO: META, REINVERSIÓN, SALARIOS Y OTROS PAGOS ---
-  const handleUpdateGoal = (e) => {
-    e.preventDefault();
-    const parsed = parseFloat(goalInput);
-    if (Number.isNaN(parsed) || parsed <= 0) return;
-    setFinancial((prev) => ({ ...prev, goalAmount: parsed }));
-    showNotice(`Meta general actualizada a $${parsed.toFixed(2)}.`, "success");
-  };
-
+  // --- FINANCIERO: REINVERSIÓN, SALARIOS Y OTROS PAGOS ---
   const handleAddReinvestment = (e) => {
     e.preventDefault();
     const concept = reinvConcept.trim();
@@ -2567,24 +2555,23 @@ export default function App() {
         wb,
         XLSX.utils.json_to_sheet([
           {
-            Concepto: "Valor Real Vendido (Acumulado)",
-            Monto_USD: Number(realSoldAccumulated.toFixed(2)),
+            Concepto: "Ganancia (Ventas Acumuladas)",
+            Monto_USD: Number(accumulatedSalesGain.toFixed(2)),
           },
           {
-            Concepto: "Valor de Reinversión (Insumos + Gastos Operativos)",
+            Concepto: "(-) Reinversión",
             Monto_USD: Number(totalReinvestmentValue.toFixed(2)),
           },
           {
-            Concepto: "Pagos Realizados (Salarios y Deudas Pagadas)",
-            Monto_USD: Number(totalPaymentsMade.toFixed(2)),
+            Concepto: "Real Ganado a la Fecha",
+            Monto_USD: Number(realEarnedToDate.toFixed(2)),
           },
           {
-            Concepto: "Deudas Pendientes (Salarios y Compromisos)",
+            Concepto: "(-) Deudas Pendientes",
             Monto_USD: Number(totalPendingDebtsAndSalaries.toFixed(2)),
           },
           {
-            Concepto:
-              "Valor Real en Cuenta (Vendido - Reinversión - Pagos Realizados - Deudas Pendientes)",
+            Concepto: "Valor Real en Cuenta",
             Monto_USD: Number(realAccountValue.toFixed(2)),
           },
         ]),
@@ -2600,6 +2587,7 @@ export default function App() {
             Ventas_Registradas: c.salesCount,
             Total_Vendido: Number((c.totalSold || 0).toFixed(2)),
             Efectivo_Vendido: Number((c.cashSold || 0).toFixed(2)),
+            Tarjeta_Transferencia: Number((c.nonCashSold || 0).toFixed(2)),
             Fondo_Inicial: Number((c.openingCash || 0).toFixed(2)),
             Efectivo_Esperado: Number((c.expectedCash || 0).toFixed(2)),
             Dinero_Real_Caja: Number((c.countedCash || 0).toFixed(2)),
@@ -2682,22 +2670,19 @@ export default function App() {
     (sum, s) => sum + (parseFloat(s.total) || 0),
     0
   );
-  const totalClosuresSold = cashClosures.reduce(
-    (sum, c) => sum + (parseFloat(c.totalSold) || 0),
-    0
-  );
-  // Valor real vendido acumulado (ventas registradas; si hay cierres sin ventas cargadas, suma cierres)
-  const realSoldAccumulated = totalSold > 0 ? totalSold : totalClosuresSold;
 
-  const totalCashSales = sales
-    .filter((s) => s.paymentMethod === "Efectivo")
-    .reduce((sum, s) => sum + (parseFloat(s.total) || 0), 0);
-  const totalCardSales = sales
-    .filter((s) => s.paymentMethod === "Tarjeta")
-    .reduce((sum, s) => sum + (parseFloat(s.total) || 0), 0);
-  const totalTransferSales = sales
-    .filter((s) => s.paymentMethod === "Transferencia")
-    .reduce((sum, s) => sum + (parseFloat(s.total) || 0), 0);
+  // Calcula ventas reales acumuladas a partir de cierres de caja (descontando fondo inicial si aplica) o ventas del POS
+  const closuresRealSoldSum = cashClosures.reduce((sum, c) => {
+    const soldVal = parseFloat(c.totalSold) || 0;
+    const cajaVal = parseFloat(c.countedCash) || 0;
+    const openVal = parseFloat(c.openingCash) || 0;
+    const baseAmount = soldVal > 0 ? soldVal : cajaVal;
+    const netAmount = openVal > 0 && cajaVal >= openVal ? baseAmount - openVal : baseAmount;
+    return sum + Math.max(0, netAmount);
+  }, 0);
+
+  const accumulatedSalesGain =
+    closuresRealSoldSum > 0 ? closuresRealSoldSum : totalSold;
 
   const totalInvestedInSupplies = supplies.reduce((sum, s) => {
     const m = computeSupplyPurchaseMetrics(s);
@@ -2709,74 +2694,25 @@ export default function App() {
     0
   );
 
-  // Valor total de reinversión = inversión en insumos + gastos/reinversiones registrados
-  const totalReinvestmentValue = totalInvestedInSupplies + totalReinvestments;
-  const grossProfitVsSupplies = realSoldAccumulated - totalInvestedInSupplies;
+  // Reinversión registrada (si hay reinversiones manuales usa esas; si no, usa inversión en insumos)
+  const totalReinvestmentValue =
+    totalReinvestments > 0 ? totalReinvestments : totalInvestedInSupplies;
 
-  const totalPaidSalaries = financial.employees
-    .filter((e) => e.paid)
-    .reduce((sum, e) => sum + (parseFloat(e.salary) || 0), 0);
+  // Real ganado a la fecha = Ganancia acumulada - Reinversión
+  const realEarnedToDate = accumulatedSalesGain - totalReinvestmentValue;
+
   const totalPendingSalaries = financial.employees
     .filter((e) => !e.paid)
     .reduce((sum, e) => sum + (parseFloat(e.salary) || 0), 0);
 
-  const totalPaidDebts = financial.otherDebts
-    .filter((d) => d.paid)
-    .reduce((sum, d) => sum + (parseFloat(d.amount) || 0), 0);
   const totalPendingDebts = financial.otherDebts
     .filter((d) => !d.paid)
     .reduce((sum, d) => sum + (parseFloat(d.amount) || 0), 0);
 
-  const totalPaymentsMade = totalPaidSalaries + totalPaidDebts;
-  const totalPendingDebtsAndSalaries =
-    totalPendingSalaries + totalPendingDebts;
+  const totalPendingDebtsAndSalaries = totalPendingSalaries + totalPendingDebts;
 
-  // Valor real en cuenta = Valor real vendido - Valor de reinversión - Pagos realizados - Deudas pendientes
-  const realAccountValue =
-    realSoldAccumulated -
-    totalReinvestmentValue -
-    totalPaymentsMade -
-    totalPendingDebtsAndSalaries;
-
-  const netTowardGoal =
-    realSoldAccumulated -
-    totalPendingDebtsAndSalaries -
-    totalReinvestments -
-    totalPaymentsMade;
-
-  const goalAmountNum = Math.max(1, parseFloat(financial.goalAmount) || 1500);
-  const missingForGoal = Math.max(0, goalAmountNum - netTowardGoal);
-  const goalPctRaw = (netTowardGoal / goalAmountNum) * 100;
-  const goalPct = Math.min(100, Math.max(0, goalPctRaw));
-
-  const netCashInBox = totalCashSales - totalReinvestments - totalPaymentsMade;
-  const totalAvailableBalance = Math.max(
-    0,
-    realSoldAccumulated - totalReinvestments - totalPaymentsMade
-  );
-
-  const pendingScheduledPayments = [
-    ...financial.employees
-      .filter((e) => !e.paid)
-      .map((e) => ({
-        id: e.id,
-        kind: "employee",
-        category: "Salario",
-        concept: e.name,
-        date: e.nextPaymentDate,
-        amount: parseFloat(e.salary) || 0,
-      })),
-    ...financial.otherDebts
-      .filter((d) => !d.paid)
-      .map((d) => ({
-        id: d.id,
-        kind: "debt",
-        category: d.type || "Compromiso",
-        concept: d.concept,
-        date: d.date,
-        amount: parseFloat(d.amount) || 0,
-      })),
-  ].sort((a, b) => String(a.date || "").localeCompare(String(b.date || "")));
+  // Valor real en cuenta = Real ganado - Deudas pendientes
+  const realAccountValue = realEarnedToDate - totalPendingDebtsAndSalaries;
 
   const availableProductCategories = Array.from(
     new Set([
@@ -3992,11 +3928,11 @@ export default function App() {
         )}
 
         {/* ============================================================
-            PESTAÑA 4: FINANCIERO
+            PESTAÑA 4: FINANCIERO (SOLO LOS 5 BLOQUES PEDIDOS + CIERRES DE CAJA)
             ============================================================ */}
         {activeTab === "financiero" && isOwnerUnlocked && (
           <div className="space-y-6">
-            {/* RESUMEN CLARO DE VALOR REAL EN CUENTA */}
+            {/* BLOQUE ÚNICO: 5 CUADROS EXACTOS */}
             <div className="bg-white rounded-3xl border border-slate-200 p-5 shadow-sm space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
                 <div>
@@ -4004,54 +3940,61 @@ export default function App() {
                     Resumen Real de Ganancias, Reinversión, Pagos y Deudas
                   </h2>
                   <p className="text-xs text-slate-500">
-                    Valor real vendido menos valor de reinversión, pagos
-                    realizados y deudas pendientes
+                    Ganancia acumulada, reinversión, real ganado, deudas
+                    pendientes y valor real en cuenta
                   </p>
                 </div>
                 <span className="text-[11px] font-bold text-slate-500 bg-slate-100 px-3 py-1 rounded-full">
-                  Cierres acumulados: {cashClosures.length} · Ventas:{" "}
-                  {sales.length}
+                  Cierres: {cashClosures.length} · Ventas: {sales.length}
                 </span>
               </div>
 
+              {/* LOS 5 BLOQUES */}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+                {/* 1. GANANCIA (VENTAS ACUMULADAS) */}
                 <div className="rounded-2xl bg-emerald-50 border border-emerald-200 p-4">
                   <span className="block text-[11px] font-extrabold uppercase text-emerald-900">
-                    Valor Real Vendido
+                    Ganancia
                   </span>
                   <span className="block text-2xl font-black text-emerald-700 mt-1">
-                    ${realSoldAccumulated.toFixed(2)}
+                    ${accumulatedSalesGain.toFixed(2)}
                   </span>
                   <span className="block text-[11px] text-emerald-800 mt-1">
-                    Acumulado de ventas y cierres
+                    Ventas y cierres acumulados
                   </span>
                 </div>
 
+                {/* 2. (-) REINVERSIÓN */}
                 <div className="rounded-2xl bg-amber-50 border border-amber-200 p-4">
                   <span className="block text-[11px] font-extrabold uppercase text-amber-900">
-                    (-) Valor de Reinversión
+                    (-) Reinversión
                   </span>
                   <span className="block text-2xl font-black text-amber-800 mt-1">
                     -${totalReinvestmentValue.toFixed(2)}
                   </span>
                   <span className="block text-[11px] text-amber-800 mt-1">
-                    Insumos (${totalInvestedInSupplies.toFixed(2)}) + Gastos ($
-                    {totalReinvestments.toFixed(2)})
+                    Inversión / gastos registrados
                   </span>
                 </div>
 
-                <div className="rounded-2xl bg-slate-50 border border-slate-200 p-4">
-                  <span className="block text-[11px] font-extrabold uppercase text-slate-700">
-                    (-) Pagos Realizados
+                {/* 3. REAL GANADO A LA FECHA */}
+                <div className="rounded-2xl bg-sky-50 border border-sky-200 p-4">
+                  <span className="block text-[11px] font-extrabold uppercase text-sky-900">
+                    Real Ganado
                   </span>
-                  <span className="block text-2xl font-black text-slate-900 mt-1">
-                    -${totalPaymentsMade.toFixed(2)}
+                  <span
+                    className={`block text-2xl font-black mt-1 ${
+                      realEarnedToDate >= 0 ? "text-sky-700" : "text-rose-700"
+                    }`}
+                  >
+                    ${realEarnedToDate.toFixed(2)}
                   </span>
-                  <span className="block text-[11px] text-slate-500 mt-1">
-                    Salarios y deudas ya pagadas
+                  <span className="block text-[11px] text-sky-800 mt-1">
+                    Ganancia − Reinversión
                   </span>
                 </div>
 
+                {/* 4. (-) DEUDAS PENDIENTES */}
                 <div className="rounded-2xl bg-rose-50 border border-rose-200 p-4">
                   <span className="block text-[11px] font-extrabold uppercase text-rose-900">
                     (-) Deudas Pendientes
@@ -4064,6 +4007,7 @@ export default function App() {
                   </span>
                 </div>
 
+                {/* 5. VALOR REAL EN CUENTA */}
                 <div className="rounded-2xl bg-slate-900 text-white p-4 shadow-md">
                   <span className="block text-[11px] font-extrabold uppercase text-amber-400">
                     Valor Real en Cuenta
@@ -4078,7 +4022,7 @@ export default function App() {
                     ${realAccountValue.toFixed(2)}
                   </span>
                   <span className="block text-[11px] text-slate-300 mt-1">
-                    Vendido − Reinversión − Pagos − Deudas
+                    Real Ganado − Deudas Pendientes
                   </span>
                 </div>
               </div>
@@ -4130,540 +4074,67 @@ export default function App() {
                     </p>
                   ) : (
                     <div className="divide-y divide-slate-100 text-xs">
-                      {cashClosures.map((c) => (
-                        <div
-                          key={c.id}
-                          className="py-2.5 flex flex-wrap items-center justify-between gap-2"
-                        >
-                          <div>
-                            <span className="font-bold text-slate-900">
-                              {c.date} ({c.recordedAt})
-                            </span>
-                            <span className="text-slate-500 ml-2">
-                              · Vendido:{" "}
-                              <strong>${Number(c.totalSold).toFixed(2)}</strong>{" "}
-                              (Efectivo: ${Number(c.cashSold).toFixed(2)}) · En
-                              caja:{" "}
-                              <strong>
-                                ${Number(c.countedCash).toFixed(2)}
-                              </strong>
-                            </span>
-                            {c.note && (
-                              <span className="text-slate-500 italic ml-2">
-                                — "{c.note}"
-                              </span>
-                            )}
-                          </div>
-                          <span
-                            className={`px-2.5 py-0.5 rounded-full font-extrabold text-[11px] ${
-                              Math.abs(c.difference || 0) < 0.005
-                                ? "bg-emerald-100 text-emerald-800"
-                                : c.difference > 0
-                                ? "bg-amber-100 text-amber-800"
-                                : "bg-red-100 text-red-800"
-                            }`}
+                      {cashClosures.map((c) => {
+                        const cashVal = Number(c.cashSold || 0);
+                        const nonCashVal = Number(c.nonCashSold || 0);
+                        return (
+                          <div
+                            key={c.id}
+                            className="py-2.5 flex flex-wrap items-center justify-between gap-2"
                           >
-                            {Math.abs(c.difference || 0) < 0.005
-                              ? "Cuadrado ($0.00)"
-                              : c.difference > 0
-                              ? `Sobrante +$${Number(c.difference).toFixed(2)}`
-                              : `Faltante -$${Math.abs(c.difference).toFixed(
-                                  2
-                                )}`}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-
-            <div className="rounded-3xl bg-[#18318c] text-white p-6 shadow-lg space-y-5">
-              <div className="flex flex-wrap items-start justify-between gap-4">
-                <div className="flex items-start gap-3">
-                  <div className="w-9 h-9 rounded-full bg-amber-400/20 border border-amber-400/40 flex items-center justify-center text-amber-300 shrink-0 mt-0.5">
-                    <Target size={20} />
-                  </div>
-                  <div>
-                    <h2 className="text-lg sm:text-xl font-extrabold tracking-tight">
-                      Meta General del Negocio
-                    </h2>
-                    <p className="text-xs text-blue-200 mt-0.5">
-                      Resultado neto tras restar deudas, reinversiones y pagos
-                      en general
-                    </p>
-                  </div>
-                </div>
-
-                <form
-                  onSubmit={handleUpdateGoal}
-                  className="bg-[#12256e] border border-blue-400/25 rounded-2xl px-4 py-2.5 flex items-center gap-3"
-                >
-                  <div>
-                    <label
-                      htmlFor="goal-banner-input"
-                      className="block text-[10px] font-bold uppercase tracking-wider text-blue-200"
-                    >
-                      OBJETIVO META ($)
-                    </label>
-                    <input
-                      id="goal-banner-input"
-                      type="number"
-                      step="1"
-                      min="1"
-                      value={goalInput}
-                      onChange={(e) => setGoalInput(e.target.value)}
-                      onBlur={handleUpdateGoal}
-                      className="w-28 bg-transparent text-xl font-black text-amber-400 focus:outline-none"
-                    />
-                  </div>
-                  <button
-                    type="submit"
-                    className="px-2.5 py-1 rounded-lg bg-blue-500/30 hover:bg-blue-500/50 text-[11px] font-bold text-white transition"
-                    title="Guardar objetivo"
-                  >
-                    Guardar
-                  </button>
-                </form>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-                <div className="rounded-2xl bg-[#274099] border border-blue-400/20 p-4">
-                  <span className="block text-xs text-blue-200 font-medium">
-                    Total Vendido
-                  </span>
-                  <span className="block text-xl sm:text-2xl font-black text-white mt-1.5">
-                    +${realSoldAccumulated.toFixed(2)}
-                  </span>
-                </div>
-
-                <div className="rounded-2xl bg-[#274099] border border-blue-400/20 p-4">
-                  <span className="block text-xs text-blue-200 font-medium">
-                    (-) Deudas Pendientes
-                  </span>
-                  <span className="block text-xl sm:text-2xl font-black text-rose-400 mt-1.5">
-                    -${totalPendingDebtsAndSalaries.toFixed(2)}
-                  </span>
-                </div>
-
-                <div className="rounded-2xl bg-[#274099] border border-blue-400/20 p-4">
-                  <span className="block text-xs text-blue-200 font-medium">
-                    (-) Reinversión
-                  </span>
-                  <span className="block text-xl sm:text-2xl font-black text-amber-300 mt-1.5">
-                    -${totalReinvestments.toFixed(2)}
-                  </span>
-                </div>
-
-                <div className="rounded-2xl bg-[#274099] border border-blue-400/20 p-4">
-                  <span className="block text-xs text-blue-200 font-medium">
-                    (-) Pagos Realizados
-                  </span>
-                  <span className="block text-xl sm:text-2xl font-black text-amber-300 mt-1.5">
-                    -${totalPaymentsMade.toFixed(2)}
-                  </span>
-                </div>
-
-                <div className="rounded-2xl bg-white text-slate-900 p-4 shadow-md">
-                  <span className="block text-[11px] font-extrabold uppercase tracking-wide text-slate-600">
-                    RESULTADO NETO META
-                  </span>
-                  <span
-                    className={`block text-xl sm:text-2xl font-black mt-1 ${
-                      netTowardGoal >= 0 ? "text-emerald-600" : "text-red-600"
-                    }`}
-                  >
-                    ${netTowardGoal.toFixed(2)}
-                  </span>
-                  <span className="block text-[11px] text-slate-500 mt-1">
-                    {missingForGoal > 0
-                      ? `Falta para meta: $${missingForGoal.toFixed(2)}`
-                      : "¡Meta alcanzada!"}
-                  </span>
-                </div>
-              </div>
-
-              <div className="space-y-1.5 pt-1">
-                <div className="flex items-center justify-between text-xs text-blue-100 font-medium">
-                  <span>Progreso hacia ${goalAmountNum.toFixed(2)}</span>
-                  <span>{goalPct.toFixed(1)}%</span>
-                </div>
-                <div className="w-full h-2.5 rounded-full bg-[#0e1e5c] overflow-hidden">
-                  <div
-                    className="h-full bg-amber-400 rounded-full transition-all duration-300"
-                    style={{ width: `${goalPct}%` }}
-                  />
-                </div>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-              <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
-                <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
-                  INGRESOS EN EFECTIVO
-                </span>
-                <p className="text-2xl font-black text-slate-900 mt-1.5">
-                  ${totalCashSales.toFixed(2)}
-                </p>
-                <p className="text-[11px] text-slate-500 mt-1.5">
-                  Transferencia/Tarjeta: $
-                  {(totalCardSales + totalTransferSales).toFixed(2)}
-                </p>
-              </div>
-
-              <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
-                <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
-                  (-) REINVERSIÓN RESTADA DE EFECTIVO
-                </span>
-                <p className="text-2xl font-black text-amber-700 mt-1.5">
-                  -${totalReinvestments.toFixed(2)}
-                </p>
-                <p className="text-[11px] text-slate-500 mt-1.5">
-                  Se descuenta directo del efectivo ingresado
-                </p>
-              </div>
-
-              <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
-                <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
-                  EFECTIVO NETO EN CAJA
-                </span>
-                <p
-                  className={`text-2xl font-black mt-1.5 ${
-                    netCashInBox >= 0 ? "text-emerald-600" : "text-red-600"
-                  }`}
-                >
-                  ${netCashInBox.toFixed(2)}
-                </p>
-                <p className="text-[11px] text-slate-500 mt-1.5">
-                  Efectivo ingresado − reinversión − pagos
-                </p>
-              </div>
-
-              <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
-                <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
-                  SALDO TOTAL DISPONIBLE
-                </span>
-                <p className="text-2xl font-black text-slate-900 mt-1.5">
-                  ${totalAvailableBalance.toFixed(2)}
-                </p>
-                <p className="text-[11px] text-slate-500 mt-1.5">
-                  {totalAvailableBalance > 0
-                    ? "Saldo positivo disponible"
-                    : "Sin saldo positivo disponible aún"}
-                </p>
-              </div>
-            </div>
-
-            {/* PAGOS PROGRAMADOS PENDIENTES */}
-            <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-              <div className="p-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-2.5">
-                  <div className="w-9 h-9 rounded-xl bg-amber-50 border border-amber-200 text-amber-700 flex items-center justify-center">
-                    <Calendar size={18} />
-                  </div>
-                  <div>
-                    <h3 className="font-extrabold text-base text-slate-900">
-                      Pagos Programados Pendientes (Salarios y Compromisos)
-                    </h3>
-                    <p className="text-xs text-slate-500">
-                      Vista consolidada de salarios y compromisos pendientes que
-                      restan de la meta
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-3">
-                  <span className="px-3 py-1 rounded-full bg-rose-50 border border-rose-200 text-rose-700 text-xs font-extrabold">
-                    Total Pendiente: ${totalPendingDebtsAndSalaries.toFixed(2)}
-                  </span>
-                </div>
-              </div>
-
-              {pendingScheduledPayments.length === 0 ? (
-                <div className="p-6 text-center text-xs text-slate-500">
-                  No hay salarios ni compromisos pendientes por pagar.
-                </div>
-              ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left border-collapse text-xs">
-                    <thead className="bg-slate-50 border-b border-slate-200 text-[11px] uppercase text-slate-500">
-                      <tr>
-                        <th className="py-2.5 px-4">Tipo</th>
-                        <th className="py-2.5 px-3">Concepto / Colaborador</th>
-                        <th className="py-2.5 px-3">Fecha Programada</th>
-                        <th className="py-2.5 px-3 text-right">Monto</th>
-                        <th className="py-2.5 px-4 text-right">Acción</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {pendingScheduledPayments.map((item) => (
-                        <tr
-                          key={`${item.kind}-${item.id}`}
-                          className="hover:bg-slate-50"
-                        >
-                          <td className="py-2.5 px-4">
+                            <div>
+                              <span className="font-bold text-slate-900">
+                                {c.date} ({c.recordedAt})
+                              </span>
+                              <span className="text-slate-600 ml-2">
+                                · Vendido:{" "}
+                                <strong>
+                                  ${Number(c.totalSold).toFixed(2)}
+                                </strong>{" "}
+                                (Efectivo:{" "}
+                                <strong>${cashVal.toFixed(2)}</strong> ·
+                                Tarjeta/transferencia:{" "}
+                                <strong>${nonCashVal.toFixed(2)}</strong>) · En
+                                caja:{" "}
+                                <strong>
+                                  ${Number(c.countedCash).toFixed(2)}
+                                </strong>
+                              </span>
+                              {c.note && (
+                                <span className="text-slate-500 italic ml-2">
+                                  — "{c.note}"
+                                </span>
+                              )}
+                            </div>
                             <span
-                              className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
-                                item.kind === "employee"
-                                  ? "bg-indigo-50 text-indigo-700 border border-indigo-200"
-                                  : "bg-amber-50 text-amber-800 border border-amber-200"
+                              className={`px-2.5 py-0.5 rounded-full font-extrabold text-[11px] ${
+                                Math.abs(c.difference || 0) < 0.005
+                                  ? "bg-emerald-100 text-emerald-800"
+                                  : c.difference > 0
+                                  ? "bg-amber-100 text-amber-800"
+                                  : "bg-red-100 text-red-800"
                               }`}
                             >
-                              {item.category}
+                              {Math.abs(c.difference || 0) < 0.005
+                                ? "Cuadrado ($0.00)"
+                                : c.difference > 0
+                                ? `Sobrante +$${Number(c.difference).toFixed(
+                                    2
+                                  )}`
+                                : `Faltante -$${Math.abs(c.difference).toFixed(
+                                    2
+                                  )}`}
                             </span>
-                          </td>
-                          <td className="py-2.5 px-3 font-bold text-slate-900">
-                            {item.concept}
-                          </td>
-                          <td className="py-2.5 px-3 text-slate-600">
-                            {item.date || "Sin fecha"}
-                          </td>
-                          <td className="py-2.5 px-3 text-right font-extrabold text-rose-600">
-                            ${item.amount.toFixed(2)}
-                          </td>
-                          <td className="py-2.5 px-4 text-right">
-                            <button
-                              type="button"
-                              onClick={() =>
-                                item.kind === "employee"
-                                  ? toggleEmployeePaid(item.id)
-                                  : toggleDebtPaid(item.id)
-                              }
-                              className="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold transition"
-                            >
-                              Marcar Pagado
-                            </button>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </div>
-
-            {/* PANEL DE COSTOS Y COMPRAS DE MATERIALES E INSUMOS (DESPLEGABLE) */}
-            <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-              <div className="p-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-3">
-                  <button
-                    type="button"
-                    onClick={() => setFinSuppliesCostsOpen((prev) => !prev)}
-                    className="w-8 h-8 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 flex items-center justify-center transition"
-                  >
-                    {finSuppliesCostsOpen ? (
-                      <ChevronUp size={17} />
-                    ) : (
-                      <ChevronDown size={17} />
-                    )}
-                  </button>
-                  <div>
-                    <h2 className="font-extrabold text-base text-slate-900">
-                      Materiales e Insumos (Costos y Compras) (
-                      {supplies.length})
-                    </h2>
-                    <p className="text-xs text-slate-500">
-                      Desglose financiero de inversión por insumo (Total
-                      invertido: ${totalInvestedInSupplies.toFixed(2)} · Margen
-                      bruto vs insumos: ${grossProfitVsSupplies.toFixed(2)})
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setFinSuppliesCostsOpen((prev) => !prev)}
-                    className="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold flex items-center gap-1"
-                  >
-                    <span>
-                      {finSuppliesCostsOpen ? "Ocultar tabla" : "Desplegar tabla"}
-                    </span>
-                    {finSuppliesCostsOpen ? (
-                      <ChevronUp size={14} />
-                    ) : (
-                      <ChevronDown size={14} />
-                    )}
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={openRegisterSupplyModal}
-                    className="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-extrabold flex items-center gap-1.5"
-                  >
-                    <Plus size={14} />
-                    <span>Registrar Insumo / Compra</span>
-                  </button>
-                </div>
-              </div>
-
-              {finSuppliesCostsOpen && (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left border-collapse text-xs">
-                    <thead className="bg-slate-50 border-b border-slate-200 text-[11px] uppercase text-slate-500">
-                      <tr>
-                        <th className="py-3 px-4">Insumo</th>
-                        <th className="py-3 px-3">Tipo</th>
-                        <th className="py-3 px-3 text-right">
-                          Unid. Compradas
-                        </th>
-                        <th className="py-3 px-3 text-right">Trae / Unid.</th>
-                        <th className="py-3 px-3 text-right">Precio / Unid.</th>
-                        <th className="py-3 px-3 text-right">Costo / Pieza</th>
-                        <th className="py-3 px-3 text-right">
-                          Inversión Total
-                        </th>
-                        <th className="py-3 px-4 text-right">Acciones</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {supplies.map((s) => {
-                        const m = computeSupplyPurchaseMetrics(s);
-                        return (
-                          <tr key={s.id} className="hover:bg-slate-50">
-                            <td className="py-2.5 px-4 font-bold text-slate-900">
-                              <div className="flex items-center gap-1.5">
-                                <span>{s.name}</span>
-                                <button
-                                  type="button"
-                                  onClick={() => openEditSupplyModal(s)}
-                                  className="p-1 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-200 transition"
-                                >
-                                  <Pencil size={12} />
-                                </button>
-                              </div>
-                            </td>
-                            <td className="py-2.5 px-3 text-slate-600">
-                              {s.type}
-                            </td>
-                            <td className="py-2.5 px-3 text-right">
-                              {m.unitsBought}
-                            </td>
-                            <td className="py-2.5 px-3 text-right">
-                              {m.qtyPerUnit}
-                            </td>
-                            <td className="py-2.5 px-3 text-right">
-                              ${m.unitPrice.toFixed(2)}
-                            </td>
-                            <td className="py-2.5 px-3 text-right font-mono text-slate-700">
-                              ${m.costPerPiece.toFixed(4)}
-                            </td>
-                            <td className="py-2.5 px-3 text-right font-extrabold text-amber-800">
-                              ${m.totalPrice.toFixed(2)}
-                            </td>
-                            <td className="py-2.5 px-4 text-right whitespace-nowrap">
-                              <button
-                                type="button"
-                                onClick={() => openEditSupplyModal(s)}
-                                className="p-1.5 rounded-lg text-slate-600 hover:bg-slate-200"
-                              >
-                                <Pencil size={13} />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => executeDeleteSupply(s)}
-                                className="p-1.5 rounded-lg text-red-600 hover:bg-red-50 ml-1"
-                              >
-                                <Trash2 size={13} />
-                              </button>
-                            </td>
-                          </tr>
+                          </div>
                         );
                       })}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-
-              {supplyPurchases.length > 0 && (
-                <div className="p-4 bg-slate-50 border-t border-slate-200 space-y-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <h3 className="text-xs font-extrabold uppercase text-slate-600">
-                      Historial de Compras de Insumos y Tendencia de Precios (
-                      {supplyPurchases.length})
-                    </h3>
-                    <button
-                      type="button"
-                      onClick={() => setFinPurchaseHistoryOpen((prev) => !prev)}
-                      className="px-2.5 py-1 rounded-lg bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 text-[11px] font-bold flex items-center gap-1 transition"
-                    >
-                      <span>
-                        {finPurchaseHistoryOpen ? "Ocultar" : "Desplegar"}
-                      </span>
-                      {finPurchaseHistoryOpen ? (
-                        <ChevronUp size={13} />
-                      ) : (
-                        <ChevronDown size={13} />
-                      )}
-                    </button>
-                  </div>
-
-                  {finPurchaseHistoryOpen && (
-                    <div className="divide-y divide-slate-200 text-xs pt-1">
-                      {supplyPurchases.map((rec) => (
-                        <div
-                          key={rec.id}
-                          className="py-2.5 flex flex-wrap items-center justify-between gap-2"
-                        >
-                          <div>
-                            <span className="font-bold text-slate-900">
-                              {rec.supplyName}
-                            </span>{" "}
-                            <span className="text-slate-500">
-                              ({rec.date} · {rec.unitsBought} paq ×{" "}
-                              {rec.qtyPerUnit} = +{rec.totalPieces} piezas por $
-                              {Number(rec.totalPrice).toFixed(2)})
-                            </span>
-                          </div>
-
-                          <div className="flex items-center gap-2">
-                            <span
-                              className={`px-2 py-0.5 rounded-full text-[11px] font-bold flex items-center gap-1 ${
-                                rec.priceTrend === "Subió"
-                                  ? "bg-red-100 text-red-700"
-                                  : rec.priceTrend === "Bajó"
-                                  ? "bg-emerald-100 text-emerald-700"
-                                  : "bg-slate-200 text-slate-700"
-                              }`}
-                            >
-                              {rec.priceTrend === "Subió" && (
-                                <TrendingUp size={12} />
-                              )}
-                              {rec.priceTrend === "Bajó" && (
-                                <TrendingDown size={12} />
-                              )}
-                              {rec.priceTrend}
-                              {rec.pricePctChange !== 0 &&
-                                ` (${
-                                  rec.pricePctChange > 0 ? "+" : ""
-                                }${rec.pricePctChange.toFixed(1)}%)`}
-                            </span>
-
-                            <button
-                              type="button"
-                              onClick={() => openEditPurchaseModal(rec)}
-                              className="p-1.5 rounded-lg text-slate-600 hover:bg-slate-200"
-                            >
-                              <Pencil size={13} />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleDeletePurchaseRecord(rec)}
-                              className="p-1.5 rounded-lg text-red-600 hover:bg-red-100"
-                            >
-                              <Trash2 size={13} />
-                            </button>
-                          </div>
-                        </div>
-                      ))}
                     </div>
                   )}
                 </div>
               )}
             </div>
 
-            {/* GRID INFERIOR: REINVERSIÓN + SALARIOS Y COMPROMISOS */}
+            {/* GESTIÓN DE REINVERSIÓN, SALARIOS Y DEUDAS */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
               <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3">
                 <div className="flex items-center justify-between">
@@ -4671,7 +4142,7 @@ export default function App() {
                     Reinversiones y Gastos Operativos
                   </h3>
                   <span className="text-xs font-extrabold text-amber-700">
-                    Total: ${totalReinvestments.toFixed(2)}
+                    Total: ${totalReinvestmentValue.toFixed(2)}
                   </span>
                 </div>
 
@@ -4856,8 +4327,7 @@ export default function App() {
 
                   {financial.employees.length === 0 ? (
                     <p className="text-xs text-slate-500 py-2">
-                      Aún no hay colaboradores registrados. Agrega cada empleado
-                      con su nombre, salario y fecha de pago.
+                      Aún no hay colaboradores registrados.
                     </p>
                   ) : (
                     <div className="divide-y divide-slate-100 text-xs">
@@ -5000,6 +4470,188 @@ export default function App() {
                   </div>
                 </div>
               </div>
+            </div>
+
+            {/* COMPRAS Y COSTOS DE INSUMOS (DESPLEGABLE) */}
+            <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+              <div className="p-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setFinSuppliesCostsOpen((prev) => !prev)}
+                    className="w-8 h-8 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 flex items-center justify-center transition"
+                  >
+                    {finSuppliesCostsOpen ? (
+                      <ChevronUp size={17} />
+                    ) : (
+                      <ChevronDown size={17} />
+                    )}
+                  </button>
+                  <div>
+                    <h3 className="font-extrabold text-sm sm:text-base text-slate-900">
+                      Materiales e Insumos (Costos y Compras) ({supplies.length})
+                    </h3>
+                    <p className="text-xs text-slate-500">
+                      Inversión en insumos: ${totalInvestedInSupplies.toFixed(2)}
+                    </p>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={openRegisterSupplyModal}
+                  className="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-extrabold flex items-center gap-1.5"
+                >
+                  <Plus size={14} />
+                  <span>Registrar Insumo / Compra</span>
+                </button>
+              </div>
+
+              {finSuppliesCostsOpen && (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead className="bg-slate-50 border-b border-slate-200 text-[11px] uppercase text-slate-500">
+                      <tr>
+                        <th className="py-3 px-4">Insumo</th>
+                        <th className="py-3 px-3">Tipo</th>
+                        <th className="py-3 px-3 text-right">Unid. Compradas</th>
+                        <th className="py-3 px-3 text-right">Trae / Unid.</th>
+                        <th className="py-3 px-3 text-right">Precio / Unid.</th>
+                        <th className="py-3 px-3 text-right">Costo / Pieza</th>
+                        <th className="py-3 px-3 text-right">Inversión Total</th>
+                        <th className="py-3 px-4 text-right">Acciones</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {supplies.map((s) => {
+                        const m = computeSupplyPurchaseMetrics(s);
+                        return (
+                          <tr key={s.id} className="hover:bg-slate-50">
+                            <td className="py-2.5 px-4 font-bold text-slate-900">
+                              {s.name}
+                            </td>
+                            <td className="py-2.5 px-3 text-slate-600">
+                              {s.type}
+                            </td>
+                            <td className="py-2.5 px-3 text-right">
+                              {m.unitsBought}
+                            </td>
+                            <td className="py-2.5 px-3 text-right">
+                              {m.qtyPerUnit}
+                            </td>
+                            <td className="py-2.5 px-3 text-right">
+                              ${m.unitPrice.toFixed(2)}
+                            </td>
+                            <td className="py-2.5 px-3 text-right font-mono text-slate-700">
+                              ${m.costPerPiece.toFixed(4)}
+                            </td>
+                            <td className="py-2.5 px-3 text-right font-extrabold text-amber-800">
+                              ${m.totalPrice.toFixed(2)}
+                            </td>
+                            <td className="py-2.5 px-4 text-right whitespace-nowrap">
+                              <button
+                                type="button"
+                                onClick={() => openEditSupplyModal(s)}
+                                className="p-1.5 rounded-lg text-slate-600 hover:bg-slate-200"
+                              >
+                                <Pencil size={13} />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => executeDeleteSupply(s)}
+                                className="p-1.5 rounded-lg text-red-600 hover:bg-red-50 ml-1"
+                              >
+                                <Trash2 size={13} />
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+
+              {supplyPurchases.length > 0 && (
+                <div className="p-4 bg-slate-50 border-t border-slate-200 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <h4 className="text-xs font-extrabold uppercase text-slate-600">
+                      Historial de Compras de Insumos ({supplyPurchases.length})
+                    </h4>
+                    <button
+                      type="button"
+                      onClick={() => setFinPurchaseHistoryOpen((prev) => !prev)}
+                      className="px-2.5 py-1 rounded-lg bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 text-[11px] font-bold flex items-center gap-1 transition"
+                    >
+                      <span>
+                        {finPurchaseHistoryOpen ? "Ocultar" : "Desplegar"}
+                      </span>
+                      {finPurchaseHistoryOpen ? (
+                        <ChevronUp size={13} />
+                      ) : (
+                        <ChevronDown size={13} />
+                      )}
+                    </button>
+                  </div>
+
+                  {finPurchaseHistoryOpen && (
+                    <div className="divide-y divide-slate-200 text-xs pt-1">
+                      {supplyPurchases.map((rec) => (
+                        <div
+                          key={rec.id}
+                          className="py-2.5 flex flex-wrap items-center justify-between gap-2"
+                        >
+                          <div>
+                            <span className="font-bold text-slate-900">
+                              {rec.supplyName}
+                            </span>{" "}
+                            <span className="text-slate-500">
+                              ({rec.date} · {rec.unitsBought} paq ×{" "}
+                              {rec.qtyPerUnit} = +{rec.totalPieces} piezas por $
+                              {Number(rec.totalPrice).toFixed(2)})
+                            </span>
+                          </div>
+
+                          <div className="flex items-center gap-2">
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[11px] font-bold flex items-center gap-1 ${
+                                rec.priceTrend === "Subió"
+                                  ? "bg-red-100 text-red-700"
+                                  : rec.priceTrend === "Bajó"
+                                  ? "bg-emerald-100 text-emerald-700"
+                                  : "bg-slate-200 text-slate-700"
+                              }`}
+                            >
+                              {rec.priceTrend === "Subió" && (
+                                <TrendingUp size={12} />
+                              )}
+                              {rec.priceTrend === "Bajó" && (
+                                <TrendingDown size={12} />
+                              )}
+                              {rec.priceTrend}
+                            </span>
+
+                            <button
+                              type="button"
+                              onClick={() => openEditPurchaseModal(rec)}
+                              className="p-1.5 rounded-lg text-slate-600 hover:bg-slate-200"
+                            >
+                              <Pencil size={13} />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeletePurchaseRecord(rec)}
+                              className="p-1.5 rounded-lg text-red-600 hover:bg-red-100"
+                            >
+                              <Trash2 size={13} />
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           </div>
         )}
@@ -5146,11 +4798,6 @@ export default function App() {
                   className="w-full px-3 py-2 border border-slate-300 rounded-xl"
                 />
               </div>
-
-              <p className="text-[11px] text-slate-500">
-                Al guardar este cierre, se activará el aviso para realizar
-                inventario en la pestaña <strong>Inventario</strong>.
-              </p>
 
               <div className="flex justify-end gap-2 pt-2">
                 <button
