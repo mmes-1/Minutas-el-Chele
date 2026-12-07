@@ -232,6 +232,34 @@ function normalizeText(str = "") {
     .trim();
 }
 
+function parseSaleMinutesSinceMidnight(dateStr = "") {
+  const raw = String(dateStr || "").toLowerCase();
+  const match = raw.match(/(\d{1,2}):(\d{2})(?::\d{2})?\s*(a\.?\s*m\.?|p\.?\s*m\.?)?/i);
+  if (!match) return null;
+  let hours = parseInt(match[1], 10);
+  const minutes = parseInt(match[2], 10);
+  const period = (match[3] || "").replace(/\s+/g, "");
+
+  if (period.startsWith("p") && hours < 12) {
+    hours += 12;
+  } else if (period.startsWith("a") && hours === 12) {
+    hours = 0;
+  }
+
+  return hours * 60 + minutes;
+}
+
+function parseCutoffMinutes(timeStr = "") {
+  const clean = String(timeStr || "").trim();
+  if (!clean) return null;
+  const parts = clean.split(":");
+  if (parts.length < 2) return null;
+  const h = parseInt(parts[0], 10);
+  const m = parseInt(parts[1], 10);
+  if (Number.isNaN(h) || Number.isNaN(m)) return null;
+  return h * 60 + m;
+}
+
 function findMatchingSupplyId(supplyList, prod, fallbackRole) {
   if (!Array.isArray(supplyList) || supplyList.length === 0) return null;
 
@@ -438,6 +466,7 @@ export default function App() {
   const [closureDate, setClosureDate] = useState(() =>
     new Date().toISOString().slice(0, 10)
   );
+  const [closureStartTime, setClosureStartTime] = useState("");
   const [openingCashInput, setOpeningCashInput] = useState("0");
   const [countedCashInput, setCountedCashInput] = useState("");
   const [closureNoteInput, setClosureNoteInput] = useState("");
@@ -1080,6 +1109,7 @@ export default function App() {
   const openCashClosureModal = () => {
     const todayIso = new Date().toISOString().slice(0, 10);
     setClosureDate(todayIso);
+    setClosureStartTime(todayIso === "2026-12-06" ? "09:00" : "");
     const prevClosure = cashClosures[0];
     setOpeningCashInput(
       prevClosure ? String(Number(prevClosure.countedCash || 0).toFixed(2)) : "0"
@@ -1089,25 +1119,46 @@ export default function App() {
     setCashClosureModalOpen(true);
   };
 
+  const cutoffMinutes = parseCutoffMinutes(closureStartTime);
+
   const salesForClosureDate = sales.filter((s) => {
-    if (!closureDate) return true;
     const raw = String(s.date || "");
-    if (raw.includes(closureDate)) return true;
-    const parts = closureDate.split("-");
-    if (parts.length === 3) {
-      const yShort = parts[0].slice(2);
-      const mNoZero = String(Number(parts[1]));
-      const dNoZero = String(Number(parts[2]));
-      return (
-        raw.includes(`${dNoZero}/${mNoZero}/${yShort}`) ||
-        raw.includes(`${parts[2]}/${parts[1]}/${parts[0]}`)
-      );
+    let matchesDate = false;
+
+    if (!closureDate) {
+      matchesDate = true;
+    } else if (raw.includes(closureDate)) {
+      matchesDate = true;
+    } else {
+      const parts = closureDate.split("-");
+      if (parts.length === 3) {
+        const yShort = parts[0].slice(2);
+        const mNoZero = String(Number(parts[1]));
+        const dNoZero = String(Number(parts[2]));
+        matchesDate =
+          raw.includes(`${dNoZero}/${mNoZero}/${yShort}`) ||
+          raw.includes(`${parts[2]}/${parts[1]}/${parts[0]}`);
+      } else {
+        matchesDate = isTodayDateStr(raw);
+      }
     }
-    return isTodayDateStr(raw);
+
+    if (!matchesDate) return false;
+
+    if (cutoffMinutes !== null) {
+      const saleMins = parseSaleMinutesSinceMidnight(raw);
+      if (saleMins !== null && saleMins < cutoffMinutes) {
+        return false;
+      }
+    }
+
+    return true;
   });
 
   const closureSalesSource =
-    salesForClosureDate.length > 0 ? salesForClosureDate : sales;
+    salesForClosureDate.length > 0 || closureStartTime
+      ? salesForClosureDate
+      : sales;
 
   const closureTotalSold = closureSalesSource.reduce(
     (sum, s) => sum + (parseFloat(s.total) || 0),
@@ -1132,9 +1183,17 @@ export default function App() {
       return;
     }
 
+    const baseNote = closureNoteInput.trim();
+    const fullNote = closureStartTime
+      ? baseNote
+        ? `${baseNote} (Desde las ${closureStartTime})`
+        : `Contado desde las ${closureStartTime}`
+      : baseNote;
+
     const closureRecord = {
       id: `close-${Date.now()}`,
       date: closureDate || new Date().toISOString().slice(0, 10),
+      cutoffTime: closureStartTime || "",
       recordedAt: new Date().toLocaleTimeString("es-SV", {
         hour: "2-digit",
         minute: "2-digit",
@@ -1147,7 +1206,7 @@ export default function App() {
       expectedCash: expectedCashInBox,
       countedCash: countedCashNum,
       difference: cashDifference,
-      note: closureNoteInput.trim(),
+      note: fullNote,
     };
 
     setCashClosures((prev) => [closureRecord, ...prev]);
@@ -4002,7 +4061,7 @@ export default function App() {
         )}
 
         {/* ============================================================
-            PESTAÑA 4: FINANCIERO (SOLO LOS 5 BLOQUES PEDIDOS + CIERRES DE CAJA EDITABLES)
+            PESTAÑA 4: FINANCIERO
             ============================================================ */}
         {activeTab === "financiero" && isOwnerUnlocked && (
           <div className="space-y-6">
@@ -4023,9 +4082,7 @@ export default function App() {
                 </span>
               </div>
 
-              {/* LOS 5 BLOQUES */}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-                {/* 1. GANANCIA (VENTAS REALES ACUMULADAS) */}
                 <div className="rounded-2xl bg-emerald-50 border border-emerald-200 p-4">
                   <span className="block text-[11px] font-extrabold uppercase text-emerald-900">
                     Ganancia
@@ -4038,7 +4095,6 @@ export default function App() {
                   </span>
                 </div>
 
-                {/* 2. (-) REINVERSIÓN */}
                 <div className="rounded-2xl bg-amber-50 border border-amber-200 p-4">
                   <span className="block text-[11px] font-extrabold uppercase text-amber-900">
                     (-) Reinversión
@@ -4051,7 +4107,6 @@ export default function App() {
                   </span>
                 </div>
 
-                {/* 3. REAL GANADO A LA FECHA */}
                 <div className="rounded-2xl bg-sky-50 border border-sky-200 p-4">
                   <span className="block text-[11px] font-extrabold uppercase text-sky-900">
                     Real Ganado
@@ -4068,7 +4123,6 @@ export default function App() {
                   </span>
                 </div>
 
-                {/* 4. (-) DEUDAS PENDIENTES */}
                 <div className="rounded-2xl bg-rose-50 border border-rose-200 p-4">
                   <span className="block text-[11px] font-extrabold uppercase text-rose-900">
                     (-) Deudas Pendientes
@@ -4081,7 +4135,6 @@ export default function App() {
                   </span>
                 </div>
 
-                {/* 5. VALOR REAL EN CUENTA */}
                 <div className="rounded-2xl bg-slate-900 text-white p-4 shadow-md">
                   <span className="block text-[11px] font-extrabold uppercase text-amber-400">
                     Valor Real en Cuenta
@@ -4782,16 +4835,29 @@ export default function App() {
             </div>
 
             <form onSubmit={handleSaveCashClosure} className="space-y-3 text-xs">
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">
-                  Fecha de Cierre
-                </label>
-                <input
-                  type="date"
-                  value={closureDate}
-                  onChange={(e) => setClosureDate(e.target.value)}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-xl"
-                />
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">
+                    Fecha de Cierre
+                  </label>
+                  <input
+                    type="date"
+                    value={closureDate}
+                    onChange={(e) => setClosureDate(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">
+                    Contar desde las (Opcional)
+                  </label>
+                  <input
+                    type="time"
+                    value={closureStartTime}
+                    onChange={(e) => setClosureStartTime(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+                  />
+                </div>
               </div>
 
               <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5">
