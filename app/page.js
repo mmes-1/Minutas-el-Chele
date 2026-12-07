@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useMemo } from "react";
 import { createClient } from "@supabase/supabase-js";
 import {
   ShoppingCart,
@@ -232,9 +232,85 @@ function normalizeText(str = "") {
     .trim();
 }
 
+function parseSaleDateTime(rawStr = "") {
+  const raw = String(rawStr || "").trim();
+  if (!raw) return null;
+
+  const iso = new Date(raw);
+  if (
+    !Number.isNaN(iso.getTime()) &&
+    (raw.includes("-") || raw.includes("T"))
+  ) {
+    return iso;
+  }
+
+  const limpio = raw
+    .replace(/\u202f|\u00a0/g, " ")
+    .replace(/a\.\s*m\./i, "AM")
+    .replace(/p\.\s*m\./i, "PM")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  const match = limpio.match(
+    /^(\d{1,2})\/(\d{1,2})\/(\d{2,4}),?\s+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(AM|PM)?$/i
+  );
+  if (match) {
+    const dia = parseInt(match[1], 10);
+    const mes = parseInt(match[2], 10) - 1;
+    const anioRaw = parseInt(match[3], 10);
+    const anio = anioRaw < 100 ? 2000 + anioRaw : anioRaw;
+    let horas = parseInt(match[4], 10);
+    const minutos = parseInt(match[5], 10);
+    const segundos = parseInt(match[6] || "0", 10);
+    const periodo = (match[7] || "").toUpperCase();
+
+    if (periodo === "PM" && horas < 12) horas += 12;
+    if (periodo === "AM" && horas === 12) horas = 0;
+
+    return new Date(anio, mes, dia, horas, minutos, segundos);
+  }
+
+  return !Number.isNaN(iso.getTime()) ? iso : null;
+}
+
+// Clave de corte diario (YYYY-MM-DD): desde las 9:00 a. m. del día D hasta las 8:59 a. m. del día D+1
+function obtenerClaveCorte(fecha) {
+  if (!(fecha instanceof Date) || Number.isNaN(fecha.getTime())) return "";
+  const corte = new Date(fecha);
+  if (corte.getHours() < 9) {
+    corte.setDate(corte.getDate() - 1);
+  }
+  const y = corte.getFullYear();
+  const m = String(corte.getMonth() + 1).padStart(2, "0");
+  const d = String(corte.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+function formatearRangoCorte(claveYYYYMMDD) {
+  if (!claveYYYYMMDD) return "";
+  const [y, m, d] = claveYYYYMMDD.split("-").map(Number);
+  const inicio = new Date(y, m - 1, d, 9, 0);
+  const fin = new Date(y, m - 1, d + 1, 8, 59);
+
+  const fmtFecha = (dt) =>
+    `${dt.getDate()}/${dt.getMonth() + 1}/${String(dt.getFullYear()).slice(
+      -2
+    )}`;
+
+  return `Corte ${fmtFecha(inicio)} · 9:00 a. m. del ${inicio.getDate()}/${
+    inicio.getMonth() + 1
+  } a 8:59 a. m. del ${fin.getDate()}/${fin.getMonth() + 1}`;
+}
+
 function parseSaleMinutesSinceMidnight(dateStr = "") {
+  const dt = parseSaleDateTime(dateStr);
+  if (dt) {
+    return dt.getHours() * 60 + dt.getMinutes();
+  }
   const raw = String(dateStr || "").toLowerCase();
-  const match = raw.match(/(\d{1,2}):(\d{2})(?::\d{2})?\s*(a\.?\s*m\.?|p\.?\s*m\.?)?/i);
+  const match = raw.match(
+    /(\d{1,2}):(\d{2})(?::\d{2})?\s*(a\.?\s*m\.?|p\.?\s*m\.?)?/i
+  );
   if (!match) return null;
   let hours = parseInt(match[1], 10);
   const minutes = parseInt(match[2], 10);
@@ -445,6 +521,8 @@ export default function App() {
 
   // Estados desplegables
   const [invSuppliesOpen, setInvSuppliesOpen] = useState(true);
+  const [historialOpen, setHistorialOpen] = useState(true);
+  const [selectedCorteKey, setSelectedCorteKey] = useState("");
   const [finClosuresOpen, setFinClosuresOpen] = useState(true);
   const [finSuppliesCostsOpen, setFinSuppliesCostsOpen] = useState(false);
   const [finPurchaseHistoryOpen, setFinPurchaseHistoryOpen] = useState(false);
@@ -963,6 +1041,46 @@ export default function App() {
     lastClosureInfo,
     financial,
   ]);
+
+  // --- AGRUPACIÓN DE VENTAS POR CORTE DIARIO (9:00 a. m. a 8:59 a. m. siguiente) ---
+  const { cortesDisponibles, corteActualKey, ventasPorCorte } = useMemo(() => {
+    const mapa = new Map();
+
+    sales.forEach((sale, idx) => {
+      const dt = parseSaleDateTime(sale.date);
+      const clave = dt ? obtenerClaveCorte(dt) : "";
+      if (!clave) return;
+      const lista = mapa.get(clave) || [];
+      lista.push({ sale, originalIdx: idx });
+      mapa.set(clave, lista);
+    });
+
+    const hoyCorte = obtenerClaveCorte(new Date());
+    if (hoyCorte && !mapa.has(hoyCorte)) {
+      mapa.set(hoyCorte, []);
+    }
+
+    const ordenadas = Array.from(mapa.keys()).sort((a, b) =>
+      b.localeCompare(a)
+    );
+
+    return {
+      cortesDisponibles: ordenadas,
+      corteActualKey: hoyCorte || ordenadas[0] || "",
+      ventasPorCorte: mapa,
+    };
+  }, [sales]);
+
+  const activeCorteKey =
+    selectedCorteKey && ventasPorCorte.has(selectedCorteKey)
+      ? selectedCorteKey
+      : corteActualKey;
+
+  const ventasDelCorteActivo = ventasPorCorte.get(activeCorteKey) || [];
+  const acumuladoCorteActivo = ventasDelCorteActivo.reduce(
+    (sum, entry) => sum + (parseFloat(entry.sale.total) || 0),
+    0
+  );
 
   // --- SEGURIDAD Y ACCESO DE DUEÑO ---
   const requestOwnerAction = (actionFn) => {
@@ -2811,7 +2929,6 @@ export default function App() {
     0
   );
 
-  // Lo vendido real de cada cierre = Dinero Real en Caja ($) - Fondo Inicial Caja ($)
   const closuresRealSoldSum = cashClosures.reduce(
     (sum, c) => sum + getClosureRealSold(c),
     0
@@ -2926,7 +3043,6 @@ export default function App() {
             </div>
           </div>
 
-          {/* Navegación principal */}
           <nav className="flex flex-wrap items-center gap-1.5 bg-slate-800 p-1 rounded-xl">
             <button
               type="button"
@@ -2987,7 +3103,6 @@ export default function App() {
             </button>
           </nav>
 
-          {/* Controles Cierre de Caja, Excel y Estado Propietario */}
           <div className="flex items-center gap-2">
             <button
               type="button"
@@ -3064,7 +3179,6 @@ export default function App() {
             ============================================================ */}
         {activeTab === "ventas" && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-            {/* CATÁLOGO DE PRODUCTOS */}
             <div
               className={`${
                 cart.length > 0 ? "lg:col-span-7" : "lg:col-span-12"
@@ -3169,7 +3283,6 @@ export default function App() {
               </div>
             </div>
 
-            {/* ORDEN DE VENTA DINÁMICA + TECLADO RÁPIDO POS DEBAJO */}
             {cart.length > 0 && (
               <div className="lg:col-span-5 space-y-4">
                 <div className="bg-white rounded-2xl shadow-md border border-slate-200 overflow-hidden">
@@ -3339,7 +3452,6 @@ export default function App() {
                   </div>
                 </div>
 
-                {/* TECLADO RÁPIDO POS */}
                 <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-3.5 space-y-2.5">
                   <div className="flex items-center justify-between">
                     <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
@@ -3564,7 +3676,6 @@ export default function App() {
               </div>
             )}
 
-            {/* SECCIÓN 1: MATERIALES E INSUMOS */}
             <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
               <div className="p-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-3">
@@ -3698,7 +3809,6 @@ export default function App() {
               )}
             </div>
 
-            {/* SECCIÓN 2: PRODUCTOS DEL MENÚ Y RECETAS DE INSUMOS */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
               <form
                 onSubmit={handleCreateProduct}
@@ -3913,148 +4023,200 @@ export default function App() {
         )}
 
         {/* ============================================================
-            PESTAÑA 3: HISTORIAL DE VENTAS Y OBSERVACIONES
+            PESTAÑA 3: HISTORIAL DE VENTAS (DESPLEGABLE + CORTE DIARIO)
             ============================================================ */}
         {activeTab === "historial" && (
           <div className="space-y-5">
             <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
-              <div className="p-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h2 className="font-extrabold text-base text-slate-900">
-                    Historial de Ventas
-                  </h2>
-                  <p className="text-xs text-slate-500">
-                    Registro de transacciones realizadas con observaciones del
-                    vendedor y validación del propietario
-                  </p>
-                </div>
-                <div className="text-right">
-                  <span className="text-xs text-slate-500 block">
-                    Total Acumulado
+              {/* Encabezado desplegable sin acumulado */}
+              <div className="p-4 border-b border-slate-200 flex items-center justify-between gap-3">
+                <button
+                  type="button"
+                  onClick={() => setHistorialOpen((prev) => !prev)}
+                  className="flex-1 flex items-center justify-between gap-3 text-left"
+                  aria-expanded={historialOpen}
+                >
+                  <div>
+                    <h2 className="font-extrabold text-base text-slate-900">
+                      Historial de Ventas
+                    </h2>
+                    <p className="text-xs text-slate-500">
+                      Registro de transacciones realizadas con observaciones del
+                      vendedor y validación del propietario
+                    </p>
+                  </div>
+                  <span className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold flex items-center gap-1 shrink-0">
+                    <span>{historialOpen ? "Ocultar" : "Desplegar"}</span>
+                    {historialOpen ? (
+                      <ChevronUp size={14} />
+                    ) : (
+                      <ChevronDown size={14} />
+                    )}
                   </span>
-                  <span className="text-lg font-black text-emerald-700">
-                    ${totalSold.toFixed(2)}
-                  </span>
-                </div>
+                </button>
               </div>
 
-              {sales.length === 0 ? (
-                <div className="p-10 text-center text-xs text-slate-500">
-                  Aún no se han registrado ventas en esta sesión.
-                </div>
-              ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left border-collapse text-xs">
-                    <thead className="bg-slate-50 border-b border-slate-200 text-[11px] uppercase text-slate-500">
-                      <tr>
-                        <th className="py-3 px-4">ID</th>
-                        <th className="py-3 px-3">Fecha</th>
-                        <th className="py-3 px-3">Productos</th>
-                        <th className="py-3 px-3">Método</th>
-                        <th className="py-3 px-3 text-right">Total</th>
-                        <th className="py-3 px-3">Observación</th>
-                        <th className="py-3 px-4 text-right">Acciones</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {sales.map((sale, idx) => (
-                        <tr key={sale.id} className="hover:bg-slate-50">
-                          <td className="py-3 px-4 font-mono font-bold text-slate-900">
-                            {formatSaleTxId(sale, sales.length - idx)}
-                          </td>
-                          <td className="py-3 px-3 text-slate-600">
-                            {sale.date}
-                          </td>
-                          <td className="py-3 px-3 font-medium text-slate-800">
-                            {sale.items
-                              .map((i) => `${i.qty}x ${i.name}`)
-                              .join(", ")}
-                          </td>
-                          <td className="py-3 px-3">
-                            <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 font-bold text-[10px]">
-                              {sale.paymentMethod}
-                            </span>
-                            {sale.transactionCode && (
-                              <span className="block text-[10px] text-slate-500 mt-0.5">
-                                Ref: {sale.transactionCode}
-                              </span>
-                            )}
-                          </td>
-                          <td className="py-3 px-3 text-right font-black text-emerald-700">
-                            ${Number(sale.total).toFixed(2)}
-                          </td>
-                          <td className="py-3 px-3 max-w-xs">
-                            {sale.observation ? (
-                              <div className="space-y-1">
-                                <p className="text-slate-700 italic">
-                                  "{sale.observation}"
-                                </p>
-                                <span
-                                  className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                                    sale.observationStatus === "approved"
-                                      ? "bg-emerald-100 text-emerald-800"
-                                      : "bg-amber-100 text-amber-800"
-                                  }`}
-                                >
-                                  {sale.observationStatus === "approved"
-                                    ? "Validada por dueño"
-                                    : "Pendiente validación"}
+              {historialOpen && (
+                <>
+                  {ventasDelCorteActivo.length === 0 ? (
+                    <div className="p-10 text-center text-xs text-slate-500">
+                      No hay ventas registradas en el corte seleccionado (
+                      {formatearRangoCorte(activeCorteKey)}).
+                    </div>
+                  ) : (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left border-collapse text-xs">
+                        <thead className="bg-slate-50 border-b border-slate-200 text-[11px] uppercase text-slate-500">
+                          <tr>
+                            <th className="py-3 px-4">ID</th>
+                            <th className="py-3 px-3">Fecha</th>
+                            <th className="py-3 px-3">Productos</th>
+                            <th className="py-3 px-3">Método</th>
+                            <th className="py-3 px-3 text-right">Total</th>
+                            <th className="py-3 px-3">Observación</th>
+                            <th className="py-3 px-4 text-right">Acciones</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {ventasDelCorteActivo.map(({ sale, originalIdx }) => (
+                            <tr key={sale.id} className="hover:bg-slate-50">
+                              <td className="py-3 px-4 font-mono font-bold text-slate-900">
+                                {formatSaleTxId(sale, sales.length - originalIdx)}
+                              </td>
+                              <td className="py-3 px-3 text-slate-600">
+                                {sale.date}
+                              </td>
+                              <td className="py-3 px-3 font-medium text-slate-800">
+                                {sale.items
+                                  .map((i) => `${i.qty}x ${i.name}`)
+                                  .join(", ")}
+                              </td>
+                              <td className="py-3 px-3">
+                                <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 font-bold text-[10px]">
+                                  {sale.paymentMethod}
                                 </span>
-                              </div>
-                            ) : (
-                              <span className="text-slate-400">Sin notas</span>
-                            )}
-                          </td>
-                          <td className="py-3 px-4 text-right whitespace-nowrap space-x-1">
-                            <button
-                              type="button"
-                              onClick={() => openSellerObsModal(sale)}
-                              className="px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 font-bold text-[11px]"
-                            >
-                              + Nota
-                            </button>
+                                {sale.transactionCode && (
+                                  <span className="block text-[10px] text-slate-500 mt-0.5">
+                                    Ref: {sale.transactionCode}
+                                  </span>
+                                )}
+                              </td>
+                              <td className="py-3 px-3 text-right font-black text-emerald-700">
+                                ${Number(sale.total).toFixed(2)}
+                              </td>
+                              <td className="py-3 px-3 max-w-xs">
+                                {sale.observation ? (
+                                  <div className="space-y-1">
+                                    <p className="text-slate-700 italic">
+                                      "{sale.observation}"
+                                    </p>
+                                    <span
+                                      className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                        sale.observationStatus === "approved"
+                                          ? "bg-emerald-100 text-emerald-800"
+                                          : "bg-amber-100 text-amber-800"
+                                      }`}
+                                    >
+                                      {sale.observationStatus === "approved"
+                                        ? "Validada por dueño"
+                                        : "Pendiente validación"}
+                                    </span>
+                                  </div>
+                                ) : (
+                                  <span className="text-slate-400">
+                                    Sin notas
+                                  </span>
+                                )}
+                              </td>
+                              <td className="py-3 px-4 text-right whitespace-nowrap space-x-1">
+                                <button
+                                  type="button"
+                                  onClick={() => openSellerObsModal(sale)}
+                                  className="px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 font-bold text-[11px]"
+                                >
+                                  + Nota
+                                </button>
 
-                            {sale.observation &&
-                              sale.observationStatus === "pending" && (
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    requestOwnerAction(() =>
-                                      openReviewObsModal(sale)
-                                    )
-                                  }
-                                  className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[11px]"
-                                >
-                                  Validar Nota
-                                </button>
-                              )}
+                                {sale.observation &&
+                                  sale.observationStatus === "pending" && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        requestOwnerAction(() =>
+                                          openReviewObsModal(sale)
+                                        )
+                                      }
+                                      className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[11px]"
+                                    >
+                                      Validar Nota
+                                    </button>
+                                  )}
 
-                            {isOwnerUnlocked && (
-                              <>
-                                <button
-                                  type="button"
-                                  onClick={() => openEditSaleModal(sale)}
-                                  className="p-1.5 rounded-lg text-slate-600 hover:bg-slate-200"
-                                  title="Editar venta"
-                                >
-                                  <Pencil size={13} />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => deleteSaleAndRestoreStock(sale)}
-                                  className="p-1.5 rounded-lg text-red-600 hover:bg-red-50"
-                                  title="Eliminar venta"
-                                >
-                                  <Trash2 size={13} />
-                                </button>
-                              </>
-                            )}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                                {isOwnerUnlocked && (
+                                  <>
+                                    <button
+                                      type="button"
+                                      onClick={() => openEditSaleModal(sale)}
+                                      className="p-1.5 rounded-lg text-slate-600 hover:bg-slate-200"
+                                      title="Editar venta"
+                                    >
+                                      <Pencil size={13} />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        deleteSaleAndRestoreStock(sale)
+                                      }
+                                      className="p-1.5 rounded-lg text-red-600 hover:bg-red-50"
+                                      title="Eliminar venta"
+                                    >
+                                      <Trash2 size={13} />
+                                    </button>
+                                  </>
+                                )}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+
+                  {/* Acumulado hasta abajo: solo del corte actual + selector de días anteriores */}
+                  <div className="p-4 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <label
+                        htmlFor="selector-corte-ventas"
+                        className="text-xs font-bold text-slate-700"
+                      >
+                        Corte:
+                      </label>
+                      <select
+                        id="selector-corte-ventas"
+                        value={activeCorteKey}
+                        onChange={(e) => setSelectedCorteKey(e.target.value)}
+                        className="px-3 py-1.5 text-xs font-semibold bg-white border border-slate-300 rounded-xl focus:outline-none focus:border-amber-500"
+                      >
+                        {cortesDisponibles.map((clave) => (
+                          <option key={clave} value={clave}>
+                            {formatearRangoCorte(clave)}
+                            {clave === corteActualKey ? " (Actual)" : ""}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="text-right">
+                      <span className="text-xs text-slate-500 block">
+                        Acumulado del corte ({ventasDelCorteActivo.length}{" "}
+                        {ventasDelCorteActivo.length === 1 ? "venta" : "ventas"})
+                      </span>
+                      <span className="text-lg font-black text-emerald-700">
+                        ${acumuladoCorteActivo.toFixed(2)}
+                      </span>
+                    </div>
+                  </div>
+                </>
               )}
             </div>
           </div>
@@ -4065,7 +4227,6 @@ export default function App() {
             ============================================================ */}
         {activeTab === "financiero" && isOwnerUnlocked && (
           <div className="space-y-6">
-            {/* BLOQUE ÚNICO: 5 CUADROS EXACTOS */}
             <div className="bg-white rounded-3xl border border-slate-200 p-5 shadow-sm space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
                 <div>
@@ -4155,7 +4316,6 @@ export default function App() {
               </div>
             </div>
 
-            {/* CIERRES DE CAJA REGISTRADOS EN FINANCIERO (EDITABLES) */}
             <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
               <div className="p-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-3">
@@ -4279,7 +4439,6 @@ export default function App() {
               )}
             </div>
 
-            {/* GESTIÓN DE REINVERSIÓN, SALARIOS Y DEUDAS */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
               <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3">
                 <div className="flex items-center justify-between">
@@ -4617,7 +4776,6 @@ export default function App() {
               </div>
             </div>
 
-            {/* COMPRAS Y COSTOS DE INSUMOS (DESPLEGABLE) */}
             <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
               <div className="p-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-3">
