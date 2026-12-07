@@ -410,12 +410,14 @@ function computeSupplyPurchaseMetrics(sup) {
 
 function getClosureRealSold(closure) {
   const cajaVal = parseFloat(closure?.countedCash);
-  const openVal = parseFloat(closure?.openingCash) || 0;
+  const openVal = Math.max(0, parseFloat(closure?.openingCash) || 0);
+  const nonCashVal = Math.max(0, parseFloat(closure?.nonCashSold) || 0);
+  const soldVal = Math.max(0, parseFloat(closure?.totalSold) || 0);
   if (!Number.isNaN(cajaVal)) {
-    return Math.max(0, cajaVal - openVal);
+    const netCashCollected = Math.max(0, cajaVal - openVal);
+    return Number((netCashCollected + nonCashVal).toFixed(2));
   }
-  const soldVal = parseFloat(closure?.totalSold) || 0;
-  return Math.max(0, soldVal - openVal);
+  return Number(soldVal.toFixed(2));
 }
 
 function syncProductsWithSharedSupplies(productList, supplyList) {
@@ -1227,7 +1229,7 @@ export default function App() {
   const openCashClosureModal = () => {
     const todayIso = new Date().toISOString().slice(0, 10);
     setClosureDate(todayIso);
-    setClosureStartTime(todayIso === "2026-12-06" ? "09:00" : "");
+    setClosureStartTime("09:00");
     const prevClosure = cashClosures[0];
     setOpeningCashInput(
       prevClosure ? String(Number(prevClosure.countedCash || 0).toFixed(2)) : "0"
@@ -5080,7 +5082,7 @@ export default function App() {
                     Vendido Real (Caja − Fondo Inicial):
                   </span>
                   <strong className="text-emerald-700">
-                    ${Math.max(0, countedCashNum - openingCashNum).toFixed(2)}
+                    ${(Math.max(0, countedCashNum - openingCashNum) + closureNonCashSold).toFixed(2)}
                   </strong>
                 </div>
                 <div className="flex justify-between">
